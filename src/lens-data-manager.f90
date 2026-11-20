@@ -18,6 +18,12 @@ module mod_lens_data_manager
 
     implicit none
 
+    ! Requested surface type (CODE V SPH/CON/ASP), set by the type commands.
+    ! AUTO derives the type from the surface data (see surfKind):  KDP marks a
+    ! surface aspheric (ALENS(8)) for any conic, so the flag alone cannot tell
+    ! a CON from an ASP.
+    integer, parameter :: SURF_REQ_AUTO = 0, SURF_REQ_CON = 1, SURF_REQ_ASP = 2
+
     type lens_data_manager
 
     ! Per-surface variable codes, column = VAR_* code (see zoa-ui.f90):
@@ -30,6 +36,11 @@ module mod_lens_data_manager
     ! Owned here (NOT ALENS) so it survives load_surfaces_from_alens() rebuilds;
     ! copied into surfaces(s)%s%clap%semi_edge_y after each rebuild.  Set via CIR EDG.
     real(real64), dimension(0:499) :: edge_semi_y = 0.0_real64
+
+    ! Per-surface requested type (SURF_REQ_*).  Like edge_semi_y it is owned
+    ! here (NOT ALENS) and survives load_surfaces_from_alens() rebuilds; it is
+    ! shifted by typed_surface_inserted/deleted and cleared on a new lens.
+    integer, dimension(0:499) :: surf_type_req = SURF_REQ_AUTO
 
     ! Array of surface type objects indexed 0:last_surf.
     ! Each slot holds an allocatable CLASS(surface_type) so surfaces can have
@@ -67,6 +78,7 @@ module mod_lens_data_manager
      procedure :: getGlassName
      procedure :: updateOptimVars
      procedure :: refresh_typed_surf_asphere
+     procedure :: surfKind, build_typed_surf, clearSurfaceTypes
      procedure :: setVarOnSurf
      procedure :: isSolveOnSurf, isPikupOnSurf, isPikupOnSurfJ, isVarOnSurf
      procedure :: getCCYCodeAsStr, getTHCCodeAsStr, getGLCCodeAsStr
@@ -217,8 +229,11 @@ module mod_lens_data_manager
             end if
           end if
         end if
-        strName = 'Sphere'
-        if (surf_is_asphere(idx)) strName = 'Asphere'
+        select case (self%surfKind(idx))
+        case ('ASP'); strName = 'Asphere'
+        case ('CON'); strName = 'Conic'
+        case default; strName = 'Sphere'
+        end select
 
     end function
 
@@ -1059,10 +1074,16 @@ module mod_lens_data_manager
             end if
           end if
       
-          if (curr_lens_data%isAsphereOnSurface(ii-1)) then
+          ! Surface type.  A conic is written as CODE V does (CON, then K);
+          ! an asphere writes its ASP coefficient block, or a bare ASP when
+          ! every coefficient is zero (otherwise it would reload as a CON).
+          select case (self%surfKind(ii-1))
+          case ('CON')
+            write(fID, '(A)') blankStr(2)//'CON'
+          case ('ASP')
             strSurfLine = curr_lens_data%genAsphereSavOutputText(ii-1, fID)
-            !write(fID, *) trim(strSurfLine)
-          end if
+            if (len_trim(strSurfLine) == 0) write(fID, '(A)') blankStr(2)//'ASP'
+          end select
       
           ! Do not like directly acccessing ALENS here.  THink I should move this func to lens_Data_manager
           if (curr_lens_data%isConicConstantOnSurface(ii-1)) then
@@ -1700,45 +1721,16 @@ module mod_lens_data_manager
       ! Build self%surfaces(0:last_surf) from current ALENS data.
       ! Called after every lens load so typed objects reflect the live system.
       subroutine load_surfaces_from_alens(self)
-        use mod_surface_type, only: make_sphere, make_asphere
-        use mod_surface, only: surf_radius, surf_is_asphere, surf_conic, &
-                               surf_thickness, surf_asphere_coeff, &
-                               surf_refractive_index, surf_curvature
-        use DATLEN, only: GLANAM
+        use mod_surface, only: surf_refractive_index, surf_curvature
         class(lens_data_manager), intent(inout) :: self
         integer :: s, last, w
-        real(real64) :: coeffs(10)
 
         last = self%getLastSurf()
         if (allocated(self%surfaces)) deallocate(self%surfaces)
         allocate(self%surfaces(0:last))
 
         do s = 0, last
-          if (surf_is_asphere(s)) then
-            coeffs(1)  = surf_asphere_coeff(s, 4)
-            coeffs(2)  = surf_asphere_coeff(s, 6)
-            coeffs(3)  = surf_asphere_coeff(s, 8)
-            coeffs(4)  = surf_asphere_coeff(s, 10)
-            coeffs(5)  = surf_asphere_coeff(s, 12)
-            coeffs(6)  = surf_asphere_coeff(s, 14)
-            coeffs(7)  = surf_asphere_coeff(s, 16)
-            coeffs(8)  = surf_asphere_coeff(s, 18)
-            coeffs(9)  = surf_asphere_coeff(s, 20)
-            coeffs(10) = surf_asphere_coeff(s, 2)
-            allocate(asphere_surface :: self%surfaces(s)%s)
-            select type(item => self%surfaces(s)%s)
-            type is (asphere_surface)
-              item = make_asphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
-                                  trim(GLANAM(s,2)), trim(GLANAM(s,1)), coeffs)
-            end select
-          else
-            allocate(sphere_surface :: self%surfaces(s)%s)
-            select type(item => self%surfaces(s)%s)
-            type is (sphere_surface)
-              item = make_sphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
-                                 trim(GLANAM(s,2)), trim(GLANAM(s,1)))
-            end select
-          end if
+          call self%build_typed_surf(s)
 
           ! Authoritative curvature straight from ALENS (exact), overwriting the
           ! 1/radius the factory derived -- avoids the 1/(1/curvature) round-trip.
@@ -1787,59 +1779,44 @@ module mod_lens_data_manager
       ! rebuild, e.g. a K command or a save/restore.)  Indices and the
       ! aperture are carried over, not recomputed.
       subroutine refresh_typed_surf_asphere(self, s)
-        use mod_surface_type, only: make_sphere, make_asphere
-        use mod_surface, only: surf_radius, surf_is_asphere, surf_conic, &
-                               surf_thickness, surf_asphere_coeff, surf_curvature
-        use DATLEN, only: GLANAM
+        use mod_surface, only: surf_conic, surf_asphere_coeff, surf_curvature
         use clear_apertures, only: clear_aperture
         class(lens_data_manager), intent(inout) :: self
         integer, intent(in) :: s
-        real(real64) :: coeffs(10), npre(10), npost(10)
+        real(real64) :: npre(10), npost(10)
         type(clear_aperture) :: clap
-        logical :: wantAsp, isAsp
+        character(len=20) :: want
         integer :: i
 
         if (.not. allocated(self%surfaces)) return
         if (s < lbound(self%surfaces,1) .or. s > ubound(self%surfaces,1)) return
         if (.not. allocated(self%surfaces(s)%s)) return
 
-        do i = 1, 9
-          coeffs(i) = surf_asphere_coeff(s, 2*i + 2)     ! A4..A20
-        end do
-        coeffs(10) = surf_asphere_coeff(s, 2)
-        wantAsp = surf_is_asphere(s)
-        isAsp = .false.
-        select type (item => self%surfaces(s)%s)
-        type is (asphere_surface)
-          isAsp = .true.
-          if (wantAsp) then
-            item%data(1)    = surf_conic(s)
-            item%data(2:10) = coeffs(1:9)
-            item%data(11)   = coeffs(10)
-            return
-          end if
+        select case (self%surfKind(s))
+        case ('ASP'); want = 'Asphere'
+        case ('CON'); want = 'Conic'
+        case default; want = 'Sphere'
         end select
-        if (wantAsp .eqv. isAsp) return
+        if (trim(self%surfaces(s)%s%type_name) == trim(want)) then
+          ! Same type: update the extra-param values in place.
+          select type (item => self%surfaces(s)%s)
+          type is (asphere_surface)
+            item%data(1) = surf_conic(s)
+            do i = 1, 9
+              item%data(i+1) = surf_asphere_coeff(s, 2*i + 2)   ! A4..A20
+            end do
+            item%data(11) = surf_asphere_coeff(s, 2)
+          class default
+            if (item%num_params >= 1) item%data(1) = surf_conic(s)
+          end select
+          return
+        end if
 
         npre  = self%surfaces(s)%s%n_pre
         npost = self%surfaces(s)%s%n_post
         clap  = self%surfaces(s)%s%clap
         deallocate(self%surfaces(s)%s)
-        if (wantAsp) then
-          allocate(asphere_surface :: self%surfaces(s)%s)
-          select type (item => self%surfaces(s)%s)
-          type is (asphere_surface)
-            item = make_asphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
-                                trim(GLANAM(s,2)), trim(GLANAM(s,1)), coeffs)
-          end select
-        else
-          allocate(sphere_surface :: self%surfaces(s)%s)
-          select type (item => self%surfaces(s)%s)
-          type is (sphere_surface)
-            item = make_sphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
-                               trim(GLANAM(s,2)), trim(GLANAM(s,1)))
-          end select
-        end if
+        call self%build_typed_surf(s)
         self%surfaces(s)%s%cv     = surf_curvature(s)
         self%surfaces(s)%s%n_pre  = npre
         self%surfaces(s)%s%n_post = npost
@@ -1847,21 +1824,34 @@ module mod_lens_data_manager
       end subroutine refresh_typed_surf_asphere
 
 
-      ! Change surface s to asphere type (sets flag in ALENS, rebuilds surfaces(:)).
-      ! Set surface s to the named type. No-op if already that type.
-      ! surStr: 'ASP' = asphere, 'SPH' = sphere (extensible for future types).
+      ! Set surface s to the named type and rebuild surfaces(:).
+      ! surStr: 'SPH' = sphere (K and coefficients dropped), 'CON' = conic
+      ! (keeps K, drops the A..J coefficients), 'ASP' = asphere.
       subroutine setSurfaceType(self, s, surStr)
-        use mod_surface, only: set_surf_asphere_flag, surf_is_asphere, set_surf_conic
+        use mod_surface, only: set_surf_asphere_flag, set_surf_conic, &
+                               set_surf_asphere_coeff, surf_conic
         class(lens_data_manager), intent(inout) :: self
         integer,          intent(in) :: s
         character(len=*), intent(in) :: surStr
+        integer :: order
 
+        if (s < 0 .or. s > ubound(self%surf_type_req,1)) return
         select case (trim(surStr))
         case ('ASP')
-          if (surf_is_asphere(s)) return
+          self%surf_type_req(s) = SURF_REQ_ASP
           call set_surf_asphere_flag(s, .true.)
+        case ('CON')
+          self%surf_type_req(s) = SURF_REQ_CON
+          do order = 2, 20, 2
+            call set_surf_asphere_coeff(s, order, 0.0_real64)
+          end do
+          ! KDP's convention: the aspheric flag marks any conic
+          call set_surf_asphere_flag(s, surf_conic(s) /= 0.0_real64)
         case ('SPH')
-          if (.not. surf_is_asphere(s)) return
+          self%surf_type_req(s) = SURF_REQ_AUTO
+          do order = 2, 20, 2
+            call set_surf_asphere_coeff(s, order, 0.0_real64)
+          end do
           call set_surf_asphere_flag(s, .false.)
           call set_surf_conic(s, 0.0_real64)
         case default
@@ -1870,6 +1860,83 @@ module mod_lens_data_manager
 
         call self%load_surfaces_from_alens()
       end subroutine setSurfaceType
+
+      ! Effective type of surface s: 'SPH', 'CON' or 'ASP'.  An explicit
+      ! CON/ASP command wins; otherwise it is derived from the data: no
+      ! aspheric flag -> SPH, a conic with no A..J coefficients -> CON
+      ! (CODE V's conic surface; this is also what K on a sphere gives and
+      ! what a CODE V/Zemax import of a conic-only surface becomes), any
+      ! coefficient -> ASP.
+      function surfKind(self, s) result(kind)
+        use mod_surface, only: surf_is_asphere, surf_asphere_coeff
+        class(lens_data_manager), intent(in) :: self
+        integer, intent(in) :: s
+        character(len=3) :: kind
+        integer :: order
+
+        kind = 'SPH'
+        if (s >= 0 .and. s <= ubound(self%surf_type_req,1)) then
+          select case (self%surf_type_req(s))
+          case (SURF_REQ_CON); kind = 'CON'; return
+          case (SURF_REQ_ASP); kind = 'ASP'; return
+          end select
+        end if
+        if (.not. surf_is_asphere(s)) return
+        kind = 'CON'
+        do order = 2, 20, 2
+          if (surf_asphere_coeff(s, order) /= 0.0_real64) then
+            kind = 'ASP'
+            return
+          end if
+        end do
+      end function surfKind
+
+      ! Allocate and fill typed slot s (unallocated on entry) from ALENS for
+      ! its effective type.  Callers set cv, indices and aperture afterwards.
+      subroutine build_typed_surf(self, s)
+        use mod_surface_type, only: make_sphere, make_conic, make_asphere
+        use mod_surface, only: surf_radius, surf_conic, surf_thickness, &
+                               surf_asphere_coeff
+        use DATLEN, only: GLANAM
+        class(lens_data_manager), intent(inout) :: self
+        integer, intent(in) :: s
+        real(real64) :: coeffs(10)
+        integer :: i
+
+        select case (self%surfKind(s))
+        case ('ASP')
+          do i = 1, 9
+            coeffs(i) = surf_asphere_coeff(s, 2*i + 2)     ! A4..A20
+          end do
+          coeffs(10) = surf_asphere_coeff(s, 2)
+          allocate(asphere_surface :: self%surfaces(s)%s)
+          select type (item => self%surfaces(s)%s)
+          type is (asphere_surface)
+            item = make_asphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
+                                trim(GLANAM(s,2)), trim(GLANAM(s,1)), coeffs)
+          end select
+        case ('CON')
+          allocate(sphere_surface :: self%surfaces(s)%s)
+          select type (item => self%surfaces(s)%s)
+          type is (sphere_surface)
+            item = make_conic(surf_radius(s), surf_thickness(s), surf_conic(s), &
+                              trim(GLANAM(s,2)), trim(GLANAM(s,1)))
+          end select
+        case default
+          allocate(sphere_surface :: self%surfaces(s)%s)
+          select type (item => self%surfaces(s)%s)
+          type is (sphere_surface)
+            item = make_sphere(surf_radius(s), surf_thickness(s), surf_conic(s), &
+                               trim(GLANAM(s,2)), trim(GLANAM(s,1)))
+          end select
+        end select
+      end subroutine build_typed_surf
+
+      ! A new lens: every surface back to deriving its type from its data.
+      subroutine clearSurfaceTypes(self)
+        class(lens_data_manager), intent(inout) :: self
+        self%surf_type_req = SURF_REQ_AUTO
+      end subroutine clearSurfaceTypes
 
 
 end module

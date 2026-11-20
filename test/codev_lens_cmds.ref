@@ -50,10 +50,10 @@ All constraints removed
 005:    -25.000    3.50000               N-SK16_SCHOTT  100     100     100
 006:    25.00000    -13.924                              100     100     100
 ___
-ASPHERES
+CONICS
 # 5 K -0.30000
 ___
-ASPHERES
+CONICS
 # 6 K -0.30000
 Error:  PIK PRO: the factor must be 1 or -1 (scaled profiles are not available)
 SURF              X              Y              Z
@@ -175,10 +175,10 @@ STO:    -37.530    1.50000               N-F2_SCHOTT    100     100     100
 008:    -31.380    9.31694                              100     100     100
 IMG:    INFINITY    0.00000                              100     100     100
 ___
-ASPHERES
+CONICS
 # 1 K -0.40000
 ___
-ASPHERES
+CONICS
 # 4 K -0.40000
 SURF  TYPE  SHAPE        Y-SEMI        X-SEMI           ADY           ADX       ARO
    1   CLR  CIR        6.000000                    0.000000      0.000000    0.0000

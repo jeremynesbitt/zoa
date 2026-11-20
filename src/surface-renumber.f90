@@ -6,6 +6,7 @@
 ! surfaces:
 !   optimizer variables (ldm%vars, and the variable count nV)
 !   edge apertures (ldm%edge_semi_y)
+!   requested surface types SPH/CON/ASP (ldm%surf_type_req)
 !   zoom operands (zoom_manager)
 !   merit-entry surface qualifiers (UCY S5 ...)
 !   lens modules (lens_module)
@@ -27,6 +28,8 @@ subroutine typed_surface_inserted(k)
   ldm%vars(k, :) = 100
   ldm%edge_semi_y(k+1:n) = ldm%edge_semi_y(k:n-1)
   ldm%edge_semi_y(k) = 0.0d0
+  ldm%surf_type_req(k+1:n) = ldm%surf_type_req(k:n-1)
+  ldm%surf_type_req(k) = 0
 
   do i = 1, nM
     if (meritInUse(i)%iS >= k) meritInUse(i)%iS = meritInUse(i)%iS + 1
@@ -55,6 +58,8 @@ subroutine typed_surface_deleted(k)
   ldm%vars(n, :) = 100
   ldm%edge_semi_y(k:n-1) = ldm%edge_semi_y(k+1:n)
   ldm%edge_semi_y(n) = 0.0d0
+  ldm%surf_type_req(k:n-1) = ldm%surf_type_req(k+1:n)
+  ldm%surf_type_req(n) = 0
 
   i = 1
   do while (i <= nM)

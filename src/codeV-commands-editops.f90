@@ -984,6 +984,7 @@ contains
         ! (Per-field vignetting is cleared by the DEL VIG line in newlens.zoa;
         ! clear + edge apertures by its DEL APE SA; constraints by DCON ALL.)
         call zoom_reset()
+        call ldm%clearSurfaceTypes()  ! explicit CON/ASP types belong to the lens
         block
             use glass_catalog, only: gc_prv_clear
             use bulk_absorption, only: abs_set

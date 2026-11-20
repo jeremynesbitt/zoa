@@ -25,6 +25,11 @@ SUBROUTINE LNSEOS
 !
    OF5=F5
    OF6=F6
+!     Nothing to finalize: no surfaces and no lens input/update level open.
+!     (A surface edit issued before any lens exists: its CHG fails and drops
+!     to CMD level, but the closing EOS still arrives; LNSEOS1 would then
+!     index surface SYSTEM(20)-1 = -1.)
+   IF(sys_last_surf().LT.1.0D0.AND.F5.EQ.0.AND.F6.EQ.0) RETURN
 
 !     Rebuild the typed surface store from ALENS BEFORE any solve/pickup
 !     resolution or paraxial trace runs, but ONLY when the lens topology

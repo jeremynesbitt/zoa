@@ -108,6 +108,12 @@ module procedure execSUR
                 !
                 ! If there are special surfaces, print extra parameters.  For now only look for aspheres
                 do ii=s1,s2
+                    if (ldm%getSurfTypeName(ii) == 'Conic') then
+                        call zoa_emit('___', "black")
+                        call zoa_emit('CONICS', "black")
+                        fullLine = '# '//trim(int2str(ii))//' K '//trim(real2str(ldm%getConicConstant(ii)))
+                        call zoa_emit(trim(fullLine), "black")
+                    end if
                     if (ldm%getSurfTypeName(ii) == 'Asphere') then 
                         call zoa_emit('___', "black")
                         call zoa_emit('ASPHERES', "black")
@@ -431,6 +437,53 @@ module procedure execSUR
         call kdp_silent_end()
     end procedure
 
+    !## cmd:      CON
+    !## syntax:   CON [Sk]
+    !## category: Surface Parameters
+    !## desc:     Make surface Sk a conic: a sphere plus the conic constant K, no higher-order terms.
+    !##           From an asphere the K is kept and the A..J coefficients are dropped.  K on a
+    !##           spherical surface also makes it a conic.  Without Sk (lens input) the current surface.
+    !##
+    module procedure execConic
+        use strings, only: parse
+        use mod_lens_data_manager
+        use mod_surface, only: surf_asphere_coeff
+        use type_utils, only: int2str
+        implicit none
+
+        character(len=80) :: tokens(40)
+        integer :: numTokens, surfNum, order
+        logical :: hadTerms
+
+        call parse(iptStr, ' ', tokens, numTokens)
+
+        if (numTokens == 1) then
+            surfNum = ldm%getSurfacePointer()
+        else if (numTokens == 2 .and. isSurfCommand(trim(tokens(2)))) then
+            surfNum = getSurfNumFromSurfCommand(trim(tokens(2)))
+        else
+            call zoa_emit("CON: usage: CON [Sk]", "red")
+            return
+        end if
+        if (surfNum < 0 .or. surfNum > ldm%getLastSurf()) then
+            call zoa_emit("CON: no surface S"//trim(int2str(surfNum)), "red")
+            return
+        end if
+
+        hadTerms = .false.
+        do order = 2, 20, 2
+            if (surf_asphere_coeff(surfNum, order) /= 0.0_real64) hadTerms = .true.
+        end do
+        call ldm%setSurfaceType(surfNum, 'CON')
+        if (hadTerms) call zoa_emit("CON: aspheric coefficients of S"// &
+            trim(int2str(surfNum))//" removed (K kept)", "black")
+        call kdp_silent_begin()
+        call kdp_lens_begin()
+        call kdp_chg(surfNum)
+        call kdp_lens_end()
+        call kdp_silent_end()
+    end procedure
+
     !## cmd:      I
     !## syntax:   I Sk c1 c2 ...
     !## category: Surface Parameters
@@ -492,7 +545,8 @@ module procedure execSUR
                 nonzero = str2real8(trim(tokens(2))) /= 0.0_real64
             end if
             if (sTarget >= 1 .and. nonzero) then
-                if (.not. surf_is_asphere(sTarget)) call ldm%setSurfaceType(sTarget, 'ASP')
+                ! (a SPH or a CON: CON has no A..J terms)
+                if (ldm%surfKind(sTarget) /= 'ASP') call ldm%setSurfaceType(sTarget, 'ASP')
             end if
             call execTranslatedSurfCmd(iptStr, aspKDP)
             ! The tracer's typed copy of the surface takes the new term.

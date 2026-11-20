@@ -380,6 +380,9 @@ module codeV_commands
    module subroutine execSphere(iptStr)
     character(len=*) :: iptStr
    end subroutine execSphere
+   module subroutine execConic(iptStr)
+    character(len=*) :: iptStr
+   end subroutine execConic
    module subroutine execLensModule(iptStr)
     character(len=*) :: iptStr
    end subroutine execLensModule
@@ -1028,6 +1031,8 @@ module codeV_commands
         zoaCmds(850)%execFunc => execHELP
         zoaCmds(851)%cmd = 'HEL'
         zoaCmds(851)%execFunc => execHELP
+        zoaCmds(852)%cmd = 'CON'
+        zoaCmds(852)%execFunc => execConic
         ! Tilt / decenter / pivot control codes (CODE V XDC..CDC, XOC..ZOC).
         block
             use zoa_ui, only: TILT_VAR_NAMES

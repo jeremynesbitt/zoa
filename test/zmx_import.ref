@@ -37,7 +37,7 @@ STO:    62.50000    5.00000               BK7_SCHOTT     100     100     100
 003:    -166.667    95.00000                              100     100     100
 IMG:    INFINITY    0.00000                              100     100     100
 ___
-ASPHERES
+CONICS
 # 2 K -0.50000
 ENTRANCE PUPIL
 DIA       10.0000

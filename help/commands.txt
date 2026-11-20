@@ -157,6 +157,12 @@
 #CAT Plot Settings
 #DES PMA: contour lines over the map, numbered (CON Y) or not (CON SUP Y).
 
+#CMD CON
+#ALS CON
+#SYN CON [Sk]
+#CAT Surface Parameters
+#DES Make surface Sk a conic: a sphere plus the conic constant K, no higher-order terms. From an asphere the K is kept and the A..J coefficients are dropped.  K on a spherical surface also makes it a conic.  Without Sk (lens input) the current surface.
+
 #CMD COP
 #ALS COP
 #SYN COP Sk|Si..j Sn

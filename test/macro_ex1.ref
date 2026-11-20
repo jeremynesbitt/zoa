@@ -18,7 +18,7 @@ STO:    INFINITY    6.00000               N-BK7_SCHOTT   100     100     100
 002:    -10.000    19.34984                              100     100     100
 IMG:    INFINITY    0.00000                              100     100     100
 ___
-ASPHERES
+CONICS
 # 2 K -2.29523
                                                           l
 Name  Role        Typ  Target              Value               diff
@@ -33,7 +33,7 @@ STO:    INFINITY    6.00000               N-BK7_SCHOTT   100     100     100
 002:    -10.000    19.34984                              100     100     100
 IMG:    INFINITY    0.00000                              100     100     100
 ___
-ASPHERES
+CONICS
 # 2 K -2.30091
                                                           l
 Name  Role        Typ  Target              Value               diff
@@ -48,7 +48,7 @@ STO:    INFINITY    6.00000               N-BK7_SCHOTT   100     100     100
 002:    -10.000    19.34984                              100     100     100
 IMG:    INFINITY    0.00000                              100     100     100
 ___
-ASPHERES
+CONICS
 # 2 K -2.30091
                                                           l
 Name  Role        Typ  Target              Value               diff

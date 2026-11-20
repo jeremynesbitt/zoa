@@ -10,9 +10,9 @@ module mod_surface_type
   ! Registry of all surface types known to the application.
   ! Index into this array is the 1-based type number; the GTK dropdown uses
   ! 0-based indexing so subtract 1 when setting gtk_drop_down_set_selected.
-  integer, parameter :: NUM_SURFACE_TYPES = 2
+  integer, parameter :: NUM_SURFACE_TYPES = 3
   character(len=SURF_PARAM_NAME_LEN), parameter :: SURFACE_TYPE_NAMES(NUM_SURFACE_TYPES) = &
-    [character(len=SURF_PARAM_NAME_LEN) :: "Sphere", "Asphere"]
+    [character(len=SURF_PARAM_NAME_LEN) :: "Sphere", "Conic", "Asphere"]
 
   ! Ray state at one surface — passed into/out of intersect and refract methods.
   ! Replaces the RAYRAY(1:50, surf) rows used by the legacy ray tracers.
@@ -78,6 +78,9 @@ module mod_surface_type
 
   ! Sphere (or conic, or flat when radius=inf).
   ! No extra data() slots beyond radius/conic on the base type.
+  ! A CODE V CON surface is a sphere_surface built by make_conic: same trace
+  ! kernels (they already honour the conic), type_name "Conic", and the conic
+  ! K exposed as its one extra parameter.
   type, extends(surface_type) :: sphere_surface
   contains
     procedure :: intersect      => sphere_intersect
@@ -181,6 +184,24 @@ contains
     if (present(glass_name))    s%glass_name    = glass_name
     if (present(glass_catalog)) s%glass_catalog = glass_catalog
   end function make_sphere
+
+  ! CODE V conic (CON) surface: the sphere kernels with K as the single
+  ! extra parameter (data(1) mirrors self%conic, like the asphere's slot 1).
+  function make_conic(radius, thickness, conic, glass_name, glass_catalog) result(s)
+    use pickup_manager, only: pickup_j_from_cli, pickup_qual_from_j
+    real(real64),     intent(in)           :: radius, thickness, conic
+    character(len=*), intent(in), optional :: glass_name, glass_catalog
+    type(sphere_surface) :: s
+    s = make_sphere(radius, thickness, conic, glass_name, glass_catalog)
+    s%type_name  = "Conic"
+    s%num_params = 1
+    s%data(1)    = conic
+    s%param_names(1)    = "Conic (K)"
+    s%param_cmds(1)     = "K"
+    s%param_cmds_kdp(1) = "CCK"
+    s%param_pikup_idx(1)  = pickup_j_from_cli("K")
+    s%param_pikup_qual(1) = pickup_qual_from_j(s%param_pikup_idx(1))
+  end function make_conic
 
   ! Asphere extra-param data slot convention (matches current lens-editor display):
   !   data(1)  = conic K          param_cmds(1)  = "K"

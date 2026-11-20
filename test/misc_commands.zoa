@@ -1,3 +1,10 @@
+! ---- surface edits before any lens exists must not crash (CHG fails and
+! drops to CMD level; the closing EOS used to run anyway and index S-1) ----
+K S1 -1
+THI S1 5
+ASP S1
+A S1 1e-5
+CON S1
 RES osdtriplet
 ! ---- CLI: check-clear-apertures computes Y-FAN / X-FAN semi-aperture table ----
 CLI
@@ -64,3 +71,20 @@ ETH
 TOW
 FIR
 GO
+
+! ---- CON: CODE V conic surface type (sphere + K only) ----
+! K on a sphere makes it a conic; A..J on a conic makes it an asphere; CON on
+! an asphere drops its coefficients but keeps K; an explicit CON with K = 0
+! survives save/restore (saved as a CON line).
+RES osdtriplet
+K S1 -0.5
+SUR SA
+A S1 1e-5
+SUR SA
+CON S1
+SUR SA
+CON S5
+SAV contype.zoa
+RES contype.zoa
+SUR SA
+CON S99

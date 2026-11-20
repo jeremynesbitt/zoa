@@ -1466,26 +1466,32 @@ function createModMenu(btn, surf, colIdx) result(menuOptions)
 end function
 
 subroutine updateSurfaceType(widget, gdata) bind(c)
-  use mod_surface, only: surf_is_asphere
+  use mod_lens_data_manager, only: ldm
+  use mod_surface_type, only: SURFACE_TYPE_NAMES, NUM_SURFACE_TYPES
   use type_utils, only: int2str
   type(c_ptr), value, intent(in) :: widget, gdata
   integer :: selection, surfIdx
-  logical :: wasAsphere
   character(len=100) :: rcCode
+  character(len=24) :: newType
   type(c_ptr) :: cStr
 
   cStr = gtk_widget_get_name(widget)
   call convert_c_string(cStr, rcCode)
   surfIdx = getSurfaceIndexFromRowColumnCode(trim(rcCode))
 
+  ! dropdown entries are SURFACE_TYPE_NAMES, 0-based
   selection = gtk_drop_down_get_selected(widget)
-  wasAsphere = surf_is_asphere(surfIdx)
+  if (selection < 0 .or. selection >= NUM_SURFACE_TYPES) return
+  newType = SURFACE_TYPE_NAMES(selection+1)
+  if (trim(newType) == trim(ldm%getSurfTypeName(surfIdx))) return
 
-  select case (selection)
-  case(0) ! Sphere
-    if (wasAsphere) call PROCESSILENT("SPH S"//trim(int2str(surfIdx)))
-  case(1) ! Asphere
-    if (.not. wasAsphere) call PROCESSILENT("ASP S"//trim(int2str(surfIdx)))
+  select case (trim(newType))
+  case('Sphere')
+    call PROCESSILENT("SPH S"//trim(int2str(surfIdx)))
+  case('Conic')
+    call PROCESSILENT("CON S"//trim(int2str(surfIdx)))
+  case('Asphere')
+    call PROCESSILENT("ASP S"//trim(int2str(surfIdx)))
   end select
 
 end subroutine

@@ -56,6 +56,7 @@ Most original KDP commands still work — see the original manual.
 | --------- | ----------- |
 | ASP Sk | Make surface Sk an asphere type.  If in lens editor mode or when loading a lens will operate on the current surface |
 | BRE Sk | Break the cemented interface at Sk: insert, ahead of Sk, a surface of the same shape (curvature, conic, asphere) with zero air space after it. |
+| CON [Sk] | Make surface Sk a conic: a sphere plus the conic constant K, no higher-order terms. From an asphere the K is kept and the A..J coefficients are dropped.  K on a spherical surface also makes it a conic.  Without Sk (lens input) the current surface. |
 | CUX Sk <qual> j | Sets an XZ (X-toric) curvature solve on surface Sk.  Qualifiers: AMX (aplanatic marginal, KDP APX), ACX (aplanatic chief, APCX), IMX j (angle of incidence, PIX), ICX j (PICX), UMX j (ray slope, PUX), UCX j (PUCX). |
 | CUY Sk X  \|  CUY Sk <qual> j | Sets the YZ curvature (1/radius) on surface Sk to X. Sk can be S0 (object), S1..SN (surface by number), or Si (current surface). A solve qualifier sets a curvature solve instead: AMY (aplanatic marginal, KDP APY), ACY (aplanatic chief, APCY), IMY j (angle of incidence, PIY), ICY j (PICY), UMY j (ray slope, PUY), UCY j (PUCY). |
 | GLA Sk name | Sets the glass at surface Sk to the named material. Searches through available glass catalogs for the name. Use a numeric nd,vd pair (e.g. 1.5,50) to specify a model glass. |
