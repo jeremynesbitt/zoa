@@ -968,8 +968,11 @@ function cStrToStr(cStr) result(fStr)
 
 end function
 
-subroutine solveTypeChanged(widget, gdata) bind(c)
-  type(c_ptr), value, intent(in) :: widget, gdata
+! A "notify::" handler gets (object, GParamSpec, user_data): with only two
+! dummies gdata was the GParamSpec, no case matched, and picking a solve
+! never enabled its target box.
+subroutine solveTypeChanged(widget, pspec, gdata) bind(c)
+  type(c_ptr), value, intent(in) :: widget, pspec, gdata
   integer :: selection
   integer(kind=c_int), pointer :: ID_SETTING
 

@@ -63,13 +63,13 @@ All constraints removed
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  3  PUY       CV        -0.15204         0.10000
-  6  PY        TH         -44.037          0.0000
+  3  UMY       CUY       -0.15204         0.10000
+  6  HMY       THI        -44.037          0.0000
 Deleting Solve
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  6  PY        TH         -44.037          0.0000
+  6  HMY       THI        -44.037          0.0000
 All constraints removed
 
 
@@ -86,13 +86,13 @@ All constraints removed
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  2  APY       CV         0.45326E-01      0.0000
-  6  PY        TH         -575.27          0.0000
+  2  AMY       CUY        0.45326E-01      0.0000
+  6  HMY       THI        -575.27          0.0000
 Deleting Solve
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  6  PY        TH         -575.27          0.0000
+  6  HMY       THI        -575.27          0.0000
 All constraints removed
 
 
@@ -109,13 +109,13 @@ All constraints removed
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  5  PCY       TH         0.88388          1.5000
-  6  PY        TH          38.606          0.0000
+  5  HCY       THI        0.88388          1.5000
+  6  HMY       THI         38.606          0.0000
 Deleting Solve
 SOLVES
 
 SURF TYPE   PARAMETER       VALUE           SLV DATUM
-  6  PY        TH          38.606          0.0000
+  6  HMY       THI         38.606          0.0000
 All constraints removed
 
 
