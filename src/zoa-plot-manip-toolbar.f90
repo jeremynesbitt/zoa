@@ -47,32 +47,32 @@ module zoa_plot_manip_toolbar
 
     !TODO:  This nearly the same code as findTabParent in Zoatab. Just one more iteration. Find a better home for this
     ! fcn so both modules can access without dependency loop errors
+    ! The tab a toolbar button or plot canvas belongs to: its notebook page
+    ! is named with the tab index (finalizeNewPlotTab).  Walks up to it, as
+    ! the depth varies with the tab type (a plot with a Data notebook sits
+    ! deeper than a plain plot); -1 when not found.
     function findToolbarTabParent(widget) result(tabIdx)
       use type_utils, only: str2int
-    
+      use command_utils, only: isInputNumber
      implicit none
      type(c_ptr) :: widget
-     type(c_ptr) :: cstr, p1, p2, p3
+     type(c_ptr) :: cstr, p
      character(len=140) :: winName
-     integer :: tabIdx
-    
-! Tmp code
-     p1 = gtk_widget_get_parent(widget)
-     cstr= gtk_widget_get_name(p1) 
-     call convert_c_string(cstr, winName)
-    
-   
-     p2 = gtk_widget_get_parent(p1)
-     cstr= gtk_widget_get_name(p2) 
-     call convert_c_string(cstr, winName)
-    
-     p3 = gtk_widget_get_parent(p2)
-     cstr= gtk_widget_get_name(p3) 
-     call convert_c_string(cstr, winName)
+     integer :: tabIdx, i
 
-     tabIdx = str2int(winName)
-   
-    
+     tabIdx = -1
+     p = widget
+     do i = 1, 12
+       if (.not. c_associated(p)) return
+       p = gtk_widget_get_parent(p)
+       if (.not. c_associated(p)) return
+       cstr = gtk_widget_get_name(p)
+       call convert_c_string(cstr, winName)
+       if (len_trim(winName) > 0 .and. isInputNumber(trim(winName))) then
+         tabIdx = str2int(trim(winName))
+         return
+       end if
+     end do
     end function    
 
     subroutine createPlotManipulationToolbar(cairo_drawing_area,plotBox)
@@ -205,17 +205,21 @@ module zoa_plot_manip_toolbar
         
     end subroutine
 
-  subroutine set_autoScale(widget, event, cairo_drawing_area) bind(c)
+  ! The toolbar buttons' "clicked" handlers get (button, user_data = the
+  ! plot's drawing area); each finds its own tab from the button.
+  subroutine set_autoScale(widget, cairo_drawing_area) bind(c)
     use zoa_ui
       implicit none
-      type(c_ptr), value :: widget, event, cairo_drawing_area
+      type(c_ptr), value :: widget, cairo_drawing_area
       integer :: tabIdx
       logical :: boolResult
-  
+
 
       toolbarState = ID_NONE
+      plotArea = cairo_drawing_area
 
-      tabIdx = findToolbarTabParent(plotArea)
+      tabIdx = findToolbarTabParent(widget)
+      if (tabIdx < 1) return
       boolResult = updateTabPlotCommand(tabIdx, ID_LENSDRAW_OFFSET_X, 0)
       boolResult = updateTabPlotCommand(tabIdx, ID_LENSDRAW_OFFSET_Y, 0)
   
@@ -224,51 +228,58 @@ module zoa_plot_manip_toolbar
 
   end subroutine
 
-    subroutine refreshPlot(widget, event, cairo_drawing_area) bind(c)
+    subroutine refreshPlot(widget, cairo_drawing_area) bind(c)
       implicit none
-      type(c_ptr), value :: widget, event, cairo_drawing_area
-     
+      type(c_ptr), value :: widget, cairo_drawing_area
+      integer :: tabIdx
+
       toolbarState = ID_NONE
-      !TODO:  Add a call to update lens data
-      call PROCESKDP(getTabPlotCommand(findToolbarTabParent(plotArea)))
+      plotArea = cairo_drawing_area
+      tabIdx = findToolbarTabParent(widget)
+      if (tabIdx < 1) return
+      call PROCESKDP(getTabPlotCommand(tabIdx))
       
   end subroutine
 
-   subroutine set_Nothing(widget, event, cairo_drawing_area) bind(c)
+   subroutine set_Nothing(widget, cairo_drawing_area) bind(c)
       use gdk, only: gdk_cursor_new_from_name
       implicit none
-      type(c_ptr), value :: widget, event, cairo_drawing_area
+      type(c_ptr), value :: widget, cairo_drawing_area
      
       toolbarState = ID_NONE
+      plotArea = cairo_drawing_area
       call gtk_widget_set_cursor_from_name(plotArea, "default"//c_null_char)
   end subroutine
 
-    subroutine set_zoomIn(widget, event, cairo_drawing_area) bind(c)
+    subroutine set_zoomIn(widget, cairo_drawing_area) bind(c)
       use gdk, only: gdk_cursor_new_from_name
       implicit none
-      type(c_ptr), value :: widget, event, cairo_drawing_area
+      type(c_ptr), value :: widget, cairo_drawing_area
      
       toolbarState = ID_ZOOM_IN
+      plotArea = cairo_drawing_area
       call gtk_widget_set_cursor_from_name(plotArea, "zoom-in"//c_null_char)
   end subroutine
 
-  subroutine set_zoomOut(widget, event, cairo_drawing_area) bind(c)
+  subroutine set_zoomOut(widget, cairo_drawing_area) bind(c)
     use gdk, only: gdk_cursor_new_from_name
     implicit none
-    type(c_ptr), value :: widget, event, cairo_drawing_area
+    type(c_ptr), value :: widget, cairo_drawing_area
    
     toolbarState = ID_ZOOM_OUT
-    call gtk_widget_set_cursor_from_name(plotArea, "zoom-out"//c_null_char)
+    plotArea = cairo_drawing_area
+      call gtk_widget_set_cursor_from_name(plotArea, "zoom-out"//c_null_char)
 end subroutine
 
-    subroutine set_plotShift(widget, event, cairo_drawing_area) bind(c)
+    subroutine set_plotShift(widget, cairo_drawing_area) bind(c)
         !use zoa_plot_manip_toolbar
         use gdk, only: gdk_cursor_new_from_name
         implicit none
-        type(c_ptr), value :: widget, event, cairo_drawing_area
+        type(c_ptr), value :: widget, cairo_drawing_area
        
         toolbarState = ID_SHIFT
-        call gtk_widget_set_cursor_from_name(plotArea, "move"//c_null_char)
+        plotArea = cairo_drawing_area
+      call gtk_widget_set_cursor_from_name(plotArea, "move"//c_null_char)
         !cursor = gdk_cursor_new_from_name("move"//c_null_char, c_null_ptr)
         !call gtk_widget_set_cursor(cairo_drawing_area, cursor)
 
@@ -342,6 +353,11 @@ subroutine lensDrawDragEnd(gesture, n_press, x, y, gdata) bind(c)
 
   
   call LogTermFOR("ABout to look at toolbarState "//int2str(toolbarState))
+  ! the canvas clicked (not the last toolbar made)
+  plotArea = gtk_event_controller_get_widget(gesture)
+  if (toolbarState /= ID_NONE) then
+    if (findToolbarTabParent(plotArea) < 1) return
+  end if
   select case(toolbarState)
 
   case(ID_SHIFT)

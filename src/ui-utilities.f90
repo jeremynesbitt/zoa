@@ -66,7 +66,10 @@ function getTabPlotCommand(objIdx) result(outStr)
   use handlers, only: zoatabMgr
   integer :: objIdx
   character(len=1040) :: outStr
-  
+
+  outStr = ''
+  if (objIdx < 1 .or. objIdx > size(zoatabMgr%tabInfo)) return
+  if (.not. allocated(zoatabMgr%tabInfo(objIdx)%tabObj)) return
   outStr = zoatabMgr%tabInfo(objIdx)%tabObj%psm%generatePlotCommand()
   !outStr = zoatabMgr%tabInfo(objIdx)%tabObj%plotCommand
 
@@ -95,6 +98,8 @@ function getSettingUIType(tabIdx, setting_code) result(uitype)
    
   ! Just for readability
   uitype = -1 ! Default
+  if (tabIdx < 1 .or. tabIdx > size(zoatabMgr%tabInfo)) return
+  if (.not. allocated(zoatabMgr%tabInfo(tabIdx)%tabObj)) return
   psm = zoatabMgr%tabInfo(tabIdx)%tabObj%psm  
   do i=1,psm%numSettings
     if (psm%ps(i)%ID == setting_code) then
@@ -146,8 +151,12 @@ function updateTabPlotCommand(tabIdx, setting_code, value) result (boolResult)
   type(zoaplot_setting_manager) :: psm
 
   boolResult = .FALSE.
+  if (tabIdx < 1 .or. tabIdx > size(zoatabMgr%tabInfo)) return
+  if (.not. allocated(zoatabMgr%tabInfo(tabIdx)%tabObj)) return
 
   !call LogTermFOR("In UPdatePlotCommand")
+  if (tabIdx < 1 .or. tabIdx > size(zoatabMgr%tabInfo)) return
+  if (.not. allocated(zoatabMgr%tabInfo(tabIdx)%tabObj)) return
 
   ! Just for readability
   psm = zoatabMgr%tabInfo(tabIdx)%tabObj%psm
