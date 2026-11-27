@@ -1179,19 +1179,24 @@ module optimizer_ui
 
         end subroutine
 
-        subroutine updateConstraints(widget, event, gdata) bind(c)
-            use gdk, only: gdk_cursor_new_from_name
+        ! "clicked" handlers get (button, user_data): with an extra dummy
+        ! argument the column view was read from a garbage register (GTK
+        ! criticals on every Refresh).
+        subroutine updateConstraints(widget, gdata) bind(c)
             implicit none
-            type(c_ptr), value :: widget, event, gdata
-           
-            call rebuildMeritTable(gdata)
-        end subroutine      
+            type(c_ptr), value :: widget, gdata
+
+            if (c_associated(meritCV)) then
+                call rebuildMeritTable(meritCV)
+            else if (c_associated(gdata)) then
+                call rebuildMeritTable(gdata)
+            end if
+        end subroutine
         
-        subroutine helpWindow(widget, event, gdata) bind(c)
+        subroutine helpWindow(widget, gdata) bind(c)
             use zoa_file_handler, only: openHelpFile
-            use gdk, only: gdk_cursor_new_from_name
             implicit none
-            type(c_ptr), value :: widget, event, gdata
+            type(c_ptr), value :: widget, gdata
 
             call openHelpFile('constraints_table.html')
            
