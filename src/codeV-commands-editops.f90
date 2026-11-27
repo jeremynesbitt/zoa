@@ -283,9 +283,14 @@ contains
     !## desc:     Center thickness after surface Sk.
     !##
     !## cmd:      ET
-    !## syntax:   ET Sk = v | ET Sk v [w]
+    !## syntax:   ET Sk [MEC] = v | ET Sk [MEC] v [w]
     !## category: Optimization
-    !## desc:     Edge thickness after surface Sk, at the larger of the two semi-diameters.
+    !## desc:     Edge thickness after surface Sk: the worst case along the reference
+    !##           rays (as MNE/MAE).  With MEC, the mechanical clearance: the
+    !##           smallest gap between the two surfaces as drawn (each curve to its
+    !##           own drawn aperture, then flat to its element edge), out to the
+    !##           smaller element edge.  A CT or ET constraint on Sk turns the
+    !##           general constraints off for Sk.
     !##
     !## cmd:      SD
     !## syntax:   SD Sk = v | SD Sk v [w]
@@ -406,19 +411,19 @@ contains
                     return
                 end if
                 call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
                 call addConstraint(trim(tokens(1)), str2real8(tokens(5)), trim(tokens(4)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
             else if (numTokens == 3 .AND. .not. isInputNumber(trim(tokens(2)))) then
                 ! Constraint form: NAME <op> value
                 if ((trim(tokens(2)) == '=' .OR. trim(tokens(2)) == '>' .OR. trim(tokens(2)) == '<') &
                 &   .AND. isInputNumber(trim(tokens(3)))) then
                     if (cmd_loop == CON_UPDATE_LOOP) then
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), idxConUpdate, &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
                     else
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
                     end if
                 else
                     call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -430,10 +435,10 @@ contains
                 if (cmd_loop == CON_UPDATE_LOOP) then
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), &
                     &                  weight=w, idxToUpdate=idxConUpdate, iS=q%iS, iW=q%iW, iZ=q%iZ, &
-                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
                 else
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), weight=w, &
-                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR)
+                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
                 end if
             else
                 call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -471,6 +476,7 @@ contains
         logical :: seenS
 
         q%iS = -1; q%iS2 = -1; q%iW = 0; q%iW2 = 0; q%iZ = 0; q%iF = 0; q%iR = 0
+        q%mec = .false.
         ok = .true.
         lay = meritQualLayout(trim(tokens(1)))
         req = meritQualRequired(trim(tokens(1)))
@@ -478,6 +484,32 @@ contains
         seenS = .false.
         do while (numTokens >= 2)
             t = tokens(2)
+            ! MEC (CODE V): ET at the mechanical edges instead of along the
+            ! reference rays.  IDS and the overage factor/constant are not
+            ! supported.
+            if (trim(t) == 'MEC' .or. trim(t) == 'IDS') then
+                if (trim(t) == 'IDS') then
+                    call zoa_emit("Error:  ET: the IDS option is not supported (ET Sk MEC)", "red")
+                    ok = .false.; return
+                end if
+                if (trim(tokens(1)) /= 'ET') then
+                    call zoa_emit("Error:  MEC is supported on ET only (ET Sk MEC)", "red")
+                    ok = .false.; return
+                end if
+                q%mec = .true.
+                tokens(2:numTokens-1) = tokens(3:numTokens)
+                numTokens = numTokens - 1
+                if (numTokens >= 2) then
+                    if (isInputNumber(trim(tokens(2))) .and. numTokens >= 3) then
+                        if (isInputNumber(trim(tokens(3))) .or. trim(tokens(3)) == 'IDS') then
+                            call zoa_emit("Error:  ET MEC: the IDS and overage factor/constant "// &
+                            &  "options are not supported", "red")
+                            ok = .false.; return
+                        end if
+                    end if
+                end if
+                cycle
+            end if
             if (len_trim(t) < 2) exit
             if (index('SWZFR', t(1:1)) == 0) exit
             if (.not. (isInputNumber(trim(t(2:))) .or. trim(t) == 'SI' .or. trim(t) == 'SO' &
@@ -643,7 +675,9 @@ contains
     !## cmd:      MAE
     !## syntax:   MAE X
     !## category: Optimization
-    !## desc:     Set the minimum edge air spacing (general constraint).
+    !## desc:     Set the minimum edge air spacing (general constraint): the worst
+    !##           case along the reference rays, for air spaces thinnest at the
+    !##           edge.  Use ET Sk MEC for the mechanical edges.
     !##
     !## cmd:      MNA
     !## syntax:   MNA X
@@ -653,7 +687,9 @@ contains
     !## cmd:      MNE
     !## syntax:   MNE X
     !## category: Optimization
-    !## desc:     Set the minimum element edge thickness (general constraint).
+    !## desc:     Set the minimum element edge thickness (general constraint): the
+    !##           worst case along the reference rays, for elements thinnest at the
+    !##           edge (MNT holds the others).
     !##
     !## cmd:      MNT
     !## syntax:   MNT X
@@ -761,32 +797,39 @@ contains
         end select
     end procedure execGENCON
 
-    ! ETH: list every gap's center and edge thickness.  Edge thickness is
-    ! computed from the typed surfaces' sag() methods at the gap's evaluation
-    ! height (max of the two surfaces' semi-diameters: explicit CIR EDG if
-    ! set, else the ray-traced auto extent).  Also the verification vehicle
-    ! for the optimizer's MNE/MAE general constraints.
+    ! ETH: list every gap's center and edge thickness.  EDGE is the worst
+    ! case along the reference rays (what MNE/MAE and ET Sk control; the
+    ! larger of the two semi-diameters when no ray crosses both surfaces);
+    ! MEC EDGE the mechanical clearance of the drawn element edges (ET Sk
+    ! MEC).  See mod_edge_thickness.
     !## cmd:      ETH
-    !## syntax:   ETH Sk X
+    !## syntax:   ETH
     !## category: Apertures
-    !## desc:     Set the edge thickness aperture used by the MNE/MAE general constraints.
+    !## desc:     List every gap's center thickness, its edge thickness along the
+    !##           reference rays (what MNE/MAE and ET Sk control) and its
+    !##           mechanical edge clearance at the drawn element edges (ET Sk MEC).
     !##
     module procedure execETH
         use global_widgets, only: curr_lens_data
         use kdp_data_types, only: check_clear_apertures
         use mod_lens_data_manager, only: ldm
+        use mod_edge_thickness, only: ray_edge_thickness, mec_edge_thickness, &
+        &                             et_refresh_rays
         use kdp_utils, only: OUTKDP
         use type_utils, only: int2str, real2str
         implicit none
 
         integer :: k, lastSurf
-        real(real64) :: rho, edge
+        real(real64) :: edge, mec
+        logical :: ok
         character(len=8) :: gapTyp
         character(len=120) :: outStr
 
-        ! Refresh the typed store + auto apertures (same pattern as CLI).
+        ! Refresh the typed store + auto apertures (same pattern as CLI),
+        ! and the reference rays.
         call ldm%load_surfaces_from_alens()
         call check_clear_apertures(curr_lens_data, ldm%surfaces)
+        call et_refresh_rays()
 
         lastSurf = ldm%getLastSurf()
         if (lastSurf < 2) then
@@ -794,19 +837,21 @@ contains
             return
         end if
 
-        call OUTKDP('GAP        TYPE      CENTER        EVAL HT       EDGE')
+        call OUTKDP('GAP        TYPE      CENTER        EDGE          MEC EDGE')
         do k = 1, lastSurf-1
             if (ldm%isGlassSurf(k)) then
                 gapTyp = 'GLASS'
             else
                 gapTyp = 'AIR'
             end if
-            rho  = max(ldm%getEvalSemiDia(k), ldm%getEvalSemiDia(k+1))
-            edge = ldm%edge_thickness(k, rho)
+            edge = ray_edge_thickness(k, ok)
+            if (.not. ok) edge = ldm%edge_thickness(k, &
+            &   max(ldm%getEvalSemiDia(k), ldm%getEvalSemiDia(k+1)))
+            mec = mec_edge_thickness(k)
             write(outStr, '(A, 2X, A8, 2X, A12, 2X, A12, 2X, A12)') &
             &  'S'//trim(int2str(k))//'-S'//trim(int2str(k+1)), gapTyp, &
-            &  trim(real2str(ldm%getSurfThi(k), 5)), trim(real2str(rho, 5)), &
-            &  trim(real2str(edge, 5))
+            &  trim(real2str(ldm%getSurfThi(k), 5)), trim(real2str(edge, 5)), &
+            &  trim(real2str(mec, 5))
             call OUTKDP(trim(outStr))
         end do
     end procedure execETH
@@ -2096,7 +2141,7 @@ contains
                         end if
                         e = evaluators(idx)
                         e%iS = q%iS; e%iS2 = q%iS2; e%iW = q%iW; e%iW2 = q%iW2
-                        e%iZ = q%iZ; e%iF = q%iF; e%iR = q%iR
+                        e%iZ = q%iZ; e%iF = q%iF; e%iR = q%iR; e%mec = q%mec
                         res = e%func()
                     end block
                 end if

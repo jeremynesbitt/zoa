@@ -65,6 +65,7 @@ srcs += files(
   'glass-catalog.f90',
   'surface-renumber.f90',
   'lens-draw-apertures.f90',
+  'edge-thickness.f90',
   'mod_DATSPD.f90',
   'mod_DATSUB.f90',
   'mod_DATCFG.f90',

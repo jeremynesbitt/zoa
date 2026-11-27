@@ -333,15 +333,15 @@
 
 #CMD ET
 #ALS ET
-#SYN ET Sk = v | ET Sk v [w]
+#SYN ET Sk [MEC] = v | ET Sk [MEC] v [w]
 #CAT Optimization
-#DES Edge thickness after surface Sk, at the larger of the two semi-diameters.
+#DES Edge thickness after surface Sk: the worst case along the reference rays (as MNE/MAE).  With MEC, the mechanical clearance: the smallest gap between the two surfaces as drawn (each curve to its own drawn aperture, then flat to its element edge), out to the smaller element edge.  A CT or ET constraint on Sk turns the general constraints off for Sk.
 
 #CMD ETH
 #ALS ETH
-#SYN ETH Sk X
+#SYN ETH
 #CAT Apertures
-#DES Set the edge thickness aperture used by the MNE/MAE general constraints.
+#DES List every gap's center thickness, its edge thickness along the reference rays (what MNE/MAE and ET Sk control) and its mechanical edge clearance at the drawn element edges (ET Sk MEC).
 
 #CMD EVA
 #ALS EVA
@@ -617,7 +617,7 @@
 #ALS MAE
 #SYN MAE X
 #CAT Optimization
-#DES Set the minimum edge air spacing (general constraint).
+#DES Set the minimum edge air spacing (general constraint): the worst case along the reference rays, for air spaces thinnest at the edge.  Use ET Sk MEC for the mechanical edges.
 
 #CMD MBF
 #ALS MBF
@@ -689,7 +689,7 @@
 #ALS MNE
 #SYN MNE X
 #CAT Optimization
-#DES Set the minimum element edge thickness (general constraint).
+#DES Set the minimum element edge thickness (general constraint): the worst case along the reference rays, for elements thinnest at the edge (MNT holds the others).
 
 #CMD MNT
 #ALS MNT

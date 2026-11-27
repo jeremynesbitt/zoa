@@ -430,8 +430,10 @@ contains
     end function
 
     ! CT / ET / SD / ATC / ATE Sk, OAL [Si..j] (CODE V).
-    !   CT  center thickness after Sk;  ET  edge thickness of that gap at the
-    !   larger of the two semi-diameters (as MNE/MAE);  SD  semi-diameter of
+    !   CT  center thickness after Sk;  ET  edge thickness of that gap: the
+    !   worst case along the reference rays (as MNE/MAE), or with MEC the
+    !   mechanical clearance of the drawn element edges (mod_edge_thickness);
+    !   ATC / ATE use the larger of the two semi-diameters;  SD  semi-diameter of
     !   Sk (clear aperture if set, else the ray-traced extent);  ATC / ATE
     !   center / edge thickness divided by the diameter;  OAL  distance from
     !   Si to Sj, the thicknesses Si..j-1 (default S1 to the last surface
@@ -467,19 +469,33 @@ contains
             res = surf_thickness(k)
         case ('SD')
             res = semiDia(k)
-        case ('ET', 'ATC', 'ATE')
+        case ('ET')
+            block
+                use mod_edge_thickness, only: ray_edge_thickness, mec_edge_thickness, &
+                &                             et_refresh_rays
+                logical :: ok
+                call ldm%refresh_typed_surf_geom(k)
+                call ldm%refresh_typed_surf_geom(k+1)
+                if (self%mec) then
+                    res = mec_edge_thickness(k)
+                else
+                    call et_refresh_rays()
+                    res = ray_edge_thickness(k, ok)
+                    ! no reference ray crosses both surfaces: the aperture height
+                    if (.not. ok) res = ldm%edge_thickness(k, max(semiDia(k), semiDia(k+1)))
+                end if
+            end block
+        case ('ATC', 'ATE')
             semi = max(semiDia(k), semiDia(k+1))
             if (trim(self%name) == 'ATC') then
                 res = surf_thickness(k)
             else
                 res = ldm%edge_thickness(k, semi)
             end if
-            if (trim(self%name) /= 'ET') then
-                if (semi > 0.0_long) then
-                    res = res/(2.0_long*semi)
-                else
-                    res = 0.0_long
-                end if
+            if (semi > 0.0_long) then
+                res = res/(2.0_long*semi)
+            else
+                res = 0.0_long
             end if
         end select
 

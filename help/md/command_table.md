@@ -96,7 +96,7 @@ Most original KDP commands still work — see the original manual.
 | CA YES\|NO\|APE | Whether the entered apertures are used: YES (default) they block rays, NO the ray trace ignores them, APE entered apertures only (the same as YES here).  The lens drawing always shows them. |
 | CIR [Sk] r | Set a circular clear aperture of radius r on surface Sk (CIR EDG for an edge aperture). |
 | CLI | Check/refresh the clear apertures. |
-| ETH Sk X | Set the edge thickness aperture used by the MNE/MAE general constraints. |
+| ETH | List every gap's center thickness, its edge thickness along the reference rays (what MNE/MAE and ET Sk control) and its mechanical edge clearance at the drawn element edges (ET Sk MEC). |
 | REX\|REY\|ELX\|ELY\|ADX\|ADY\|ARO [OBS] [Sk\|Si..j] value | Clear aperture (or, with OBS, obscuration) of surface Sk (default: the current surface): REX/REY rectangle and ELX/ELY ellipse X/Y semi-widths, ADX/ADY its decenter, ARO its rotation (degrees).  CIR OBS r is a circular obscuration. |
 
 ## Lens System Commands
@@ -134,7 +134,7 @@ Most original KDP commands still work — see the original manual.
 | EFY [Si..j] = v \| EFY [Si..j] v [w] | Effective focal length of the system or of surfaces Si..j (Y-Z plane). |
 | ENP = v \| ENP v [w] | Paraxial entrance pupil position from S1. |
 | ERR CDV\|USR\|BTH\|CON | AUT: the error function -- CDV the CODE V error function (weighted RMS transverse ray aberration over a pupil grid, all fields and wavelengths), USR the objective terms you defined (NAME targ weight), BTH both, CON constraints only (least change of the variables).  Without ERR: your terms if any, otherwise CDV. |
-| ET Sk = v \| ET Sk v [w] | Edge thickness after surface Sk, at the larger of the two semi-diameters. |
+| ET Sk [MEC] = v \| ET Sk [MEC] v [w] | Edge thickness after surface Sk: the worst case along the reference rays (as MNE/MAE).  With MEC, the mechanical clearance: the smallest gap between the two surfaces as drawn (each curve to its own drawn aperture, then flat to its element edge), out to the smaller element edge.  A CT or ET constraint on Sk turns the general constraints off for Sk. |
 | EXP = v \| EXP v [w] | Paraxial exit pupil position from the last surface before the image. |
 | FRZ | Freeze all variables (clear optimization variable codes). |
 | GENCON YES\|NO | Turn the general constraints (MXT/MNT/MNE/MNA/MAE) on or off; bare GENCON queries. Set inside AUT or UPD CON. |
@@ -153,10 +153,10 @@ Most original KDP commands still work — see the original manual.
 | KC Sk n | Set the conic-constant variable code on surface(s). |
 | LAT [Wj] [Wm] = v \| LAT [Wj] [Wm] v [w] | Lateral colour: paraxial chief ray image height at Wj minus at Wm. |
 | LCON | List the current merit operands and constraints. |
-| MAE X | Set the minimum edge air spacing (general constraint). |
+| MAE X | Set the minimum edge air spacing (general constraint): the worst case along the reference rays, for air spaces thinnest at the edge.  Use ET Sk MEC for the mechanical edges. |
 | MNA X | Set the minimum axial air spacing (general constraint). |
 | MNC n | AUT: the minimum number of optimization cycles (default 2, as CODE V). |
-| MNE X | Set the minimum element edge thickness (general constraint). |
+| MNE X | Set the minimum element edge thickness (general constraint): the worst case along the reference rays, for elements thinnest at the edge (MNT holds the others). |
 | MNT X | Set the minimum element center thickness (general constraint). |
 | MXA = v \| MXA v [w] | Largest angle of incidence (deg) of any reference ray at any surface. |
 | MXC n | AUT: the maximum number of optimization cycles (default 25). |

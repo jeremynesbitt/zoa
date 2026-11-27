@@ -109,13 +109,13 @@ All constraints removed
 
 
 
-GAP        TYPE      CENTER        EVAL HT       EDGE
-S1-S2  GLASS          3.50000       5.87276       2.30256
-S2-S3  AIR            3.10000       5.25410       2.73040
-S3-S4  GLASS          1.50000       4.00734       2.29687
-S4-S5  AIR            5.00000       5.27857       4.25105
-S5-S6  GLASS          3.50000       5.60515       2.68181
-S6-S7  AIR           38.51522       8.82693      39.78227
+GAP        TYPE      CENTER        EDGE          MEC EDGE
+S1-S2  GLASS          3.50000       2.30256       2.16534
+S2-S3  AIR            3.10000       2.89553       2.89553
+S3-S4  GLASS          1.50000       1.50075       1.50000
+S4-S5  AIR            5.00000       4.63548       4.57770
+S5-S6  GLASS          3.50000       2.71738       2.69914
+S6-S7  AIR           38.51522      38.54189      38.51522
 ENTRANCE PUPIL
 DIA       10.0000
 THI       6.7224

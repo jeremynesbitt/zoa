@@ -109,6 +109,16 @@ subroutine aut_go()
     x =  VARDATA(1:nV,1)
     !x = [0.0_long, 0.00833_long, -0.02899_long] ! initial guess
 
+    ! The reference rays for this run: the edge thicknesses (MNE/MAE, ET)
+    ! are taken along them, at the heights traced here (held for the run;
+    ! the sags follow the lens).
+    block
+        use mod_reference_rays, only: refRays
+        use mod_edge_thickness, only: et_hold_rays
+        call refRays%populate()
+        et_hold_rays = .true.
+    end block
+
     ! Expand the general constraints (MXT/MNT/MNE/MNA/MAE) over the variable
     ! thicknesses: center limits become slsqp variable bounds; edge limits
     ! become internal inequality constraints (genConstraints).
@@ -177,11 +187,19 @@ subroutine aut_go()
             call zoa_emit("AUT: done after "//trim(int2str(iterations))// &
             &  " iterations, status: "//trim(status_message), "black")
         end block
+        block
+            use mod_edge_thickness, only: et_hold_rays
+            et_hold_rays = .false.
+        end block
     else
         ! Never ERROR STOP from a user command -- that terminates the whole
         ! program.  Report and return; the lens is untouched.
         call zoa_emit("AUT: optimizer initialization failed (slsqp); "// &
         &  "check variables and constraints.", "red")
+        block
+            use mod_edge_thickness, only: et_hold_rays
+            et_hold_rays = .false.
+        end block
     end if
 
 
@@ -191,8 +209,12 @@ end subroutine
 ! For each THC variable at surface k:
 !   glass gap: bounds [MNT, MXT] on the variable, plus edge >= MNE
 !   air gap:   lower bound MNA, plus edge >= MAE
-! Edge constraints get a FIXED evaluation height captured here (max of the two
-! surfaces' semi-diameters after a fresh aperture trace).  MNE-beats-MXT rule
+! The edge is CODE V's "worst case along the reference rays": the heights at
+! which each reference ray (R1..R5, every field) crosses the two surfaces are
+! captured here (rays traced once, at the start of the run) and the edge is
+! the smallest thi - sag_k(rA) + sag_k+1(rB) over them, with live sags.  When
+! no ray crosses both surfaces, the height falls back to the larger of the
+! two surfaces' semi-diameters (the previous rule).  MNE-beats-MXT rule
 ! (CODE V): if even at MXT the edge cannot reach MNE (using start-of-run
 ! sags), raise that variable's upper bound and warn -- approximate when
 ! curvatures are also variables.  A start value outside its bounds is clamped
@@ -203,6 +225,7 @@ subroutine expandGeneralConstraints(x, xl, xu)
     use global_widgets, only: curr_lens_data
     use kdp_data_types, only: check_clear_apertures
     use type_utils, only: int2str, real2str
+    use mod_edge_thickness, only: gap_ray_heights
     implicit none
 
     real(long), dimension(:), intent(inout) :: x, xl, xu
@@ -220,7 +243,8 @@ subroutine expandGeneralConstraints(x, xl, xu)
     ! whose optimization has nothing to do with thicknesses).
     if (.not. any(VARS(1:nV,2) == VAR_THI)) return
 
-    ! Fresh typed store + auto apertures for the evaluation heights.
+    ! Fresh typed store + auto apertures for the evaluation heights (the
+    ! reference rays were traced for this run by aut_go).
     call ldm%load_surfaces_from_alens()
     call check_clear_apertures(curr_lens_data, ldm%surfaces)
 
@@ -228,6 +252,9 @@ subroutine expandGeneralConstraints(x, xl, xu)
         if (VARS(i,2) /= VAR_THI) cycle
         k = VARS(i,1)
         if (k < 1 .or. k+1 > ldm%getLastSurf()) cycle
+        ! CODE V: a CT or ET constraint (or IMD) on a surface removes the
+        ! action of MXT, MNT, MNA, MNE and MAE on that surface
+        if (hasSpecificThicknessConstraint(k)) cycle
         isGlass = ldm%isGlassSurf(k)
 
         if (isGlass) then
@@ -242,6 +269,15 @@ subroutine expandGeneralConstraints(x, xl, xu)
         nGen = nGen + 1
         genConstraints(nGen)%surf  = k
         genConstraints(nGen)%rho   = rho
+        call gap_ray_heights(k, genConstraints(nGen)%rA, genConstraints(nGen)%rB, &
+        &                    genConstraints(nGen)%nR)
+        ! CODE V applies one limit per thickness, by shape: a gap that is
+        ! thinnest on the axis (a negative element, a convex air space) is
+        ! held by MNT / MNA alone; MNE / MAE apply where it is thinnest at
+        ! the edge.  Decided from the start-of-run shape.
+        if (genEdge(nGen) >= ldm%getSurfThi(k)) then
+            nGen = nGen - 1
+        else
         if (isGlass) then
             genConstraints(nGen)%name  = 'MNE'
             genConstraints(nGen)%limit = optim%mne
@@ -254,7 +290,7 @@ subroutine expandGeneralConstraints(x, xl, xu)
         ! sags at this rho).  If MXT + dSag < MNE the two conflict; relax MXT
         ! for this variable so MNE can be satisfied.
         if (isGlass) then
-            dSag = ldm%edge_thickness(k, rho) - ldm%getSurfThi(k)
+            dSag = genEdge(nGen) - ldm%getSurfThi(k)
             xuNeeded = optim%mne - dSag
             if (xu(i) < xuNeeded) then
                 call zoa_emit("AUT: MXT relaxed to "//trim(real2str(xuNeeded))// &
@@ -262,6 +298,7 @@ subroutine expandGeneralConstraints(x, xl, xu)
                 xu(i) = xuNeeded
             end if
         end if
+        end if   ! edge limit applies
 
         ! Clamp the start value into its bounds (constraint applies now).
         if (x(i) < xl(i)) then
@@ -276,6 +313,41 @@ subroutine expandGeneralConstraints(x, xl, xu)
     end do
 
 end subroutine
+
+! A user CT Sk / ET Sk constraint on surface k, or IMD when k is the last
+! gap before the image (the general constraints then leave k alone).
+logical function hasSpecificThicknessConstraint(k) result(has)
+    use optim_types, only: nM, meritInUse
+    use mod_lens_data_manager, only: ldm
+    integer, intent(in) :: k
+    integer :: j
+    has = .false.
+    do j = 1, nM
+        select case (trim(meritInUse(j)%name))
+        case ('CT', 'ET')
+            if (meritInUse(j)%iS == k) has = .true.
+        case ('IMD')
+            if (k == ldm%getLastSurf() - 1) has = .true.
+        end select
+        if (has) return
+    end do
+end function
+
+! The edge of general constraint i for the current lens: the worst case
+! along its reference-ray heights, else at its fallback height.
+real(long) function genEdge(i) result(edge)
+    use optim_types, only: genConstraints
+    use mod_lens_data_manager, only: ldm
+    use mod_edge_thickness, only: edge_at_heights
+    integer, intent(in) :: i
+    associate (g => genConstraints(i))
+        if (g%nR > 0) then
+            edge = edge_at_heights(g%surf, g%rA, g%rB, g%nR)
+        else
+            edge = ldm%edge_thickness(g%surf, g%rho)
+        end if
+    end associate
+end function
 
 ! To not change solver interface, using info from optim_types directly
 ! It makes this code harder to read, but for now seems better than alternative
@@ -361,7 +433,7 @@ subroutine optimizerFunc(me, x,f,c)
             k = genConstraints(i)%surf
             call ldm%refresh_typed_surf_geom(k)
             call ldm%refresh_typed_surf_geom(k+1)
-            val = ldm%edge_thickness(k, genConstraints(i)%rho)
+            val = genEdge(i)
             genConstraints(i)%val = val
             c(ieq+ineq+i) = conScale*(val - genConstraints(i)%limit)
         end do

@@ -30,6 +30,9 @@ module optim_types
         ! an = constraint WTC moved into the CODE V error function (it stays
         ! part of CDV, and is saved as "NAME = targ" + "WTC weight")
         logical :: fromWTC = .false.
+        ! ET Sk MEC: the mechanical edge clearance (drawn element edges)
+        ! instead of the edge along the reference rays
+        logical :: mec = .false.
         procedure (meritFunc), pointer :: func
         contains
             procedure :: getConstraintTypeAsText
@@ -209,8 +212,13 @@ module optim_types
         character(len=4) :: name = ' '   ! 'MNE' or 'MAE'
         integer :: surf = 0              ! gap between surf and surf+1
         real(long) :: limit = 0.0_long   ! minimum edge value
-        real(long) :: rho = 0.0_long     ! evaluation height
+        real(long) :: rho = 0.0_long     ! evaluation height (no reference ray)
         real(long) :: val = 0.0_long     ! last computed edge (report)
+        ! CODE V's rule: the worst case along the reference rays -- the
+        ! radial heights each ray crosses surf (rA) and surf+1 (rB) at, traced
+        ! at the start of the run (the sags are evaluated live)
+        integer :: nR = 0
+        real(long) :: rA(125) = 0.0_long, rB(125) = 0.0_long
     end type
 
     ! Paraxial ray operands (CODE V names).  U = exit angle (slope), H = height,
@@ -458,7 +466,7 @@ module optim_types
     ! Add (or update, via idxToUpdate) a merit entry.  role selects objective
     ! term vs constraint; conType/weight apply to the matching role only.
     subroutine addMeritEntry(name, role, targ, conType, weight, idxToUpdate, iS, iW, iZ, &
-    &                        iS2, iW2, iF, iR)
+    &                        iS2, iW2, iF, iR, mec)
         character(len=*) :: name
         integer, intent(in) :: role
         real(long), intent(in) :: targ
@@ -467,6 +475,7 @@ module optim_types
         integer, intent(in), optional :: idxToUpdate ! UPD CON; CHA n / UI edit path
         integer, intent(in), optional :: iS, iW, iZ  ! surface / wavelength / zoom
         integer, intent(in), optional :: iS2, iW2, iF, iR
+        logical, intent(in), optional :: mec
         integer :: idx, ii, k
         type(merit_entry) :: e
 
@@ -488,10 +497,16 @@ module optim_types
         if (present(iW2)) e%iW2 = iW2
         if (present(iF))  e%iF  = iF
         if (present(iR))  e%iR  = iR
+        if (present(mec)) e%mec = mec
 
         ii = 0
         if (present(idxToUpdate)) then
             if (idxToUpdate > 0 .AND. idxToUpdate <= nM) ii = idxToUpdate
+            ! an edit of the row (the Merit table rebuilds it from its
+            ! cells, which have no MEC) keeps the row's MEC
+            if (ii > 0 .and. .not. present(mec)) then
+                if (trim(meritInUse(ii)%name) == trim(e%name)) e%mec = meritInUse(ii)%mec
+            end if
         else
             ! The same operand again (same name, qualifiers and role) replaces
             ! the one already entered -- re-entering "UCY S8 0" used to add a
@@ -524,7 +539,7 @@ module optim_types
         &   a%iS == b%iS .and. a%iW == b%iW .and. a%iZ == b%iZ .and. a%iS2 == b%iS2 .and. &
         &   a%iW2 == b%iW2 .and. a%iF == b%iF .and. a%iR == b%iR .and. &
         &   a%density == b%density .and. a%px == b%px .and. a%py == b%py .and. &
-        &   a%hx == b%hx .and. a%hy == b%hy
+        &   a%hx == b%hx .and. a%hy == b%hy .and. (a%mec .eqv. b%mec)
     end function
 
     ! Name as shown in LCON / the optimization report: the 4-wide name column,
@@ -683,6 +698,7 @@ module optim_types
             case ('Z'); if (e%iZ > 0)  q = trim(q)//' Z'//trim(int2str(e%iZ))
             end select
         end do
+        if (e%mec) q = trim(q)//' MEC'
     end function
 
     ! Back-compat wrapper: add an objective term (the old "operand").
@@ -698,12 +714,13 @@ module optim_types
     end subroutine
 
     ! Back-compat wrapper: add/update a constraint from its CLI spelling.
-    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR)
+    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR, mec)
         character(len=*) :: name
         real(long) :: val
         character(len=1) :: strType ! Either >, < =
         integer, optional :: idxToUpdate
         integer, intent(in), optional :: iS, iW, iZ, iS2, iW2, iF, iR
+        logical, intent(in), optional :: mec
         integer :: conType
 
         select case (strType)
@@ -720,7 +737,7 @@ module optim_types
 
         call addMeritEntry(name, ID_ROLE_CONSTRAINT, val, conType=conType, &
         &                  idxToUpdate=idxToUpdate, iS=iS, iW=iW, iZ=iZ, &
-        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR)
+        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR, mec=mec)
 
     end subroutine
 

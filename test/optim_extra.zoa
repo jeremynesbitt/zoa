@@ -368,3 +368,28 @@ SPO 0 1
 GO
 EOS
 EVA YCN F1
+
+! ---- Edge thickness: along the reference rays (MNE/MAE/ET) and MEC ----
+! CODE V: MNE/MAE and ET Sk are the worst case along the reference rays;
+! ET Sk MEC is the mechanical clearance of the drawn element edges.  After
+! an AUT with MAE 0.1 this Double Gauss has 0.1 along the rays at S5-S6 but
+! its S5/S6 flanges overlap by ~5 (negative MEC EDGE); ET S5 MEC > 0.1
+! clears them (and, as in CODE V, takes S5 out of the general constraints).
+! MEC round-trips through SAV/RES; IDS and MEC on other operands are errors.
+RES mecoverlap
+ETH
+EVA (ET S5)
+EVA (ET S5 MEC)
+AUT
+ET S5 MEC > 0.1
+GO
+ETH
+LCON
+SAV mectest
+RES mectest
+LCON
+AUT
+CT S5 MEC > 1
+ET S5 IDS > 1
+ET S5 MEC 1.1 0.5 > 1
+GO
