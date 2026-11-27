@@ -185,6 +185,17 @@ function getTabName(tabNum) result(strName)
   strName = zoatabMgr%getTabTitle(tabNum)
 end function
 
+! A closed tab leaves its slot empty (1..tabNum is not compacted).
+function isTabOpen(tabNum) result(boolResult)
+  use handlers, only: zoatabMgr
+  logical :: boolResult
+  integer :: tabNum
+
+  boolResult = .false.
+  if (tabNum < 1 .or. tabNum > size(zoatabMgr%tabInfo)) return
+  boolResult = allocated(zoatabMgr%tabInfo(tabNum)%tabObj)
+end function
+
 function isDocked(tabNum) result(boolResult)
   use handlers, only: zoatabMgr
   logical :: boolResult

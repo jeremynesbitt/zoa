@@ -127,6 +127,10 @@ module zoa_file_handler
         path = trim(str_bundle_dir)//getFileSep()//'Resources'//getFileSep()// &
         &      'help'//getFileSep()//'commands.txt'
         if (doesFileExist(trim(path))) return
+        ! a bare build-dir executable (buildHB/zoa): the bundle dir is then
+        ! the build dir's parent, i.e. the repository
+        path = trim(str_bundle_dir)//getFileSep()//'help'//getFileSep()//'commands.txt'
+        if (doesFileExist(trim(path))) return
 #endif
         path = trim(basePath)//'help'//getFileSep()//'commands.txt'
         if (len_trim(basePath) > 0 .and. doesFileExist(trim(path))) return

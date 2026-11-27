@@ -199,7 +199,12 @@ contains
       ! (the scrolled window around the view, if there is one: not every
       ! output view is in one -- the macro window's is not, which gave four
       ! Gtk-CRITICALs per line)
-      scroll_win = gtk_widget_get_ancestor(ioConfig%textView, gtk_scrolled_window_get_type())
+      ! Only the registered output views (the terminal ...) follow the
+      ! newest line; an analysis tab's text keeps the reader's place (a
+      ! refresh puts back where it was -- zoatabMgr%restoreDataTabScroll).
+      scroll_win = c_null_ptr
+      if (isRegisteredView(ioConfig%textView)) &
+      &  scroll_win = gtk_widget_get_ancestor(ioConfig%textView, gtk_scrolled_window_get_type())
       if (c_associated(scroll_win)) then
         vAdj = gtk_scrolled_window_get_vadjustment(scroll_win)
 
@@ -215,6 +220,22 @@ contains
       !PRINT *, "End of updateterminallog"
 
   end subroutine
+
+  ! True for the views registered with ioConfig (terminal, macro window ...)
+  ! -- not an analysis tab's text view.
+  logical function isRegisteredView(tv)
+      use global_widgets, only: ioConfig
+      type(c_ptr), intent(in) :: tv
+      integer :: k
+      isRegisteredView = .false.
+      if (.not. allocated(ioConfig%allBuffers)) return
+      do k = 1, size(ioConfig%allBuffers)
+        if (c_associated(tv, ioConfig%allBuffers(k))) then
+          isRegisteredView = .true.
+          return
+        end if
+      end do
+  end function
 
   subroutine name_enter(widget, data) bind(c)
 

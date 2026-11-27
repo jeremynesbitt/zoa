@@ -1466,7 +1466,9 @@ end subroutine
    call gtk_widget_set_name(self%expander, self%plotCommand)
 
 
-   ! We create a vertical box container:
+   ! Settings and text scroll together, as in the other tabs.  A text view
+   ! that is not the scrolled window's own child reports no text width, so
+   ! zoatabMgr%fitDataTabWidth sizes it to its longest line once filled.
    call gtk_box_append(self%box1, self%expander)
    call gtk_widget_set_vexpand (self%box1, FALSE)
 

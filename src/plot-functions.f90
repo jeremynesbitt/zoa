@@ -2589,6 +2589,8 @@ subroutine initializeGoPlot(psm, plot_code, plotName, replot, objIdx)
     if(replot .EQV. .FALSE. ) then
       call zoaTabMgr%finalize_with_psm(objIdx, psm)
       call zoaTabMgr%finalizeNewPlotTab(objIdx)
+    else
+      call zoaTabMgr%restoreDataTabScroll(objIdx)
     end if
     call mplt%clear()
 

@@ -562,6 +562,7 @@ use iso_c_binding, only: c_null_ptr
 
 ! Size of array needs to match max # of ID_TERMINAL parameter in zoa-ui
  allocate(c_ptr :: self%allBuffers(6))
+ self%allBuffers = c_null_ptr
 
 
  self%textView = c_null_ptr

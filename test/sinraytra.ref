@@ -164,6 +164,29 @@ Paraxial ray trace data
              OBJ  0.00000000E+00 -1.74550649E+11  0.00000000E+00  0.00000000E+00  1.74524064E-02  9.99847695E-01
              STO  0.00000000E+00  5.00000009E+00  0.00000000E+00 -0.00000000E+00 -8.22651489E-02 -9.96610478E-01
              IMG  0.00000000E+00  8.72753246E-01  0.00000000E+00 -0.00000000E+00 -8.22651489E-02 -9.96610478E-01
+Title:        New Lens From Template
+Wavelength:   1 (587.56 nm)
+X Field:      0.0000
+Y Field:      1.0000
+X Pupil:      0.0000
+Y Pupil:      0.5000
+Coordinates:  Tangent Angle
+
+Coordinates are local to each surface; directions are after refraction.
+
+
+Real ray trace data
+         Surface               X               Y               Z       X-tangent       Y-tangent
+             OBJ -0.00000000E+00 -1.74550649E+11  0.00000000E+00  0.00000000E+00  1.74550649E-02
+             STO  0.00000000E+00  5.00000009E+00 -1.25078227E-01 -0.00000000E+00  8.27767109E-02
+             IMG  0.00000000E+00  8.71518106E-01  0.00000000E+00 -0.00000000E+00  8.27767109E-02
+
+
+Paraxial ray trace data
+         Surface               X               Y               Z       X-tangent       Y-tangent
+             OBJ  0.00000000E+00 -1.74550649E+11  0.00000000E+00  0.00000000E+00  1.74550649E-02
+             STO  0.00000000E+00  5.00000009E+00  0.00000000E+00  0.00000000E+00  8.25449368E-02
+             IMG  0.00000000E+00  8.72753246E-01  0.00000000E+00  0.00000000E+00  8.25449368E-02
 INVALID CMD LEVEL COMMAND
   Command: HX 0.5
 Error:  SINRAYTRA: HX is normalized, -1..1

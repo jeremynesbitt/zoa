@@ -61,10 +61,12 @@ subroutine initializeGoDataTab(psm,plot_code, plotName, replot, objIdx)
     integer :: objIdx
     logical :: replot
 
-    if(replot .EQV. .FALSE. ) then 
+    if(replot .EQV. .FALSE. ) then
       call zoaTabMgr%finalize_with_psm(objIdx, psm)
       call zoaTabMgr%finalizeNewPlotTab(objIdx)
     end if
+    ! width to the longest line; a refresh scrolls back to where it was
+    call zoaTabMgr%restoreDataTabScroll(objIdx)
 
   end subroutine
 

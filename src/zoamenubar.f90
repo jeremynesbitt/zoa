@@ -63,6 +63,10 @@ module zoamenubar
       integer :: tabNum
       logical :: isDocked
     end function
+    function isTabOpen(tabNum)
+      integer :: tabNum
+      logical :: isTabOpen
+    end function
     subroutine undock_Window(act, param, gdata) bind(c)
       import:: c_ptr
        type(c_ptr), value, intent(in) :: act, param, gdata
@@ -417,9 +421,11 @@ contains
 
     i = 0
     do i=1,getNumberOfTabs()
+      ! a closed tab's slot stays empty until reused (crashed here)
+      if (.not. isTabOpen(i)) cycle
+      tabName = trim(getTabName(i))
+      call removesp(tabName)
       if (isDocked(i)) then
-        tabName = trim(getTabName(i))
-        call removesp(tabName)
         call addFuncMenuItem(menu_undock, trim(getTabName(i)), "UnDock"//trim(tabName)//c_null_char, c_funloc(undock_Window), win, &
         & g_strdup(getTabName(i)))
       else

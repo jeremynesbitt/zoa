@@ -25,6 +25,9 @@ end type
 type  zoatabManager
   type(list) :: tabData
   type(zoatabData), dimension(99) :: tabInfo
+  ! a data tab's scroll position, kept across a refresh (clearDataTab saves,
+  ! restoreDataTabScroll puts back); < 0 when none is saved
+  real(c_double), dimension(99) :: scrollH = -1.0d0, scrollV = -1.0d0
   type(c_ptr) :: buffer
   type(c_ptr) :: textView
   integer :: tabNum = 0
@@ -66,11 +69,17 @@ type  zoatabManager
 
    procedure :: getTypeCode
    procedure :: clearDataTab
+   procedure :: restoreDataTabScroll
    procedure :: updateTabPositions
    
 
  end type
 
+! pending scroll restores (restoreDataTabScroll / restoreScrollTick)
+type(c_ptr), save :: rsSw(99) = c_null_ptr
+real(c_double), save :: rsH(99) = 0.0d0, rsV(99) = 0.0d0
+integer, save :: rsTries(99) = 0
+integer(c_int), save :: rsTimer = 0
 
 
 contains
@@ -157,16 +166,137 @@ subroutine clearDataTab(self, objIdx)
   type(zoaplotdatatab) :: tmpTab
   type(c_ptr) :: buffer
 
+  type(c_ptr) :: sw
+
+  ! remember where the reader was: the refill starts from an empty buffer
+  sw = dataTabScroller(self, objIdx)
+  if (c_associated(sw)) then
+    self%scrollH(objIdx) = gtk_adjustment_get_value(gtk_scrolled_window_get_hadjustment(sw))
+    self%scrollV(objIdx) = gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(sw))
+  end if
+
   select type (tmpTab => self%tabInfo(objIdx)%tabObj)
   type is (zoaplotdatatab)
      buffer = gtk_text_view_get_buffer(tmpTab%textView)
-     call hl_gtk_text_view_delete(c_null_ptr, buffer=buffer) 
+     call hl_gtk_text_view_delete(c_null_ptr, buffer=buffer)
      type is (zoadatatab)
      buffer = gtk_text_view_get_buffer(tmpTab%textView)
-     call hl_gtk_text_view_delete(c_null_ptr, buffer=buffer)          
+     call hl_gtk_text_view_delete(c_null_ptr, buffer=buffer)
 end select
 
 end subroutine
+
+! After a data tab is filled (new or refreshed): size its text to the
+! longest line, then -- on a refresh -- scroll back to where clearDataTab
+! found it.  GTK lays the text out in idle time, so the scroll range is not
+! there yet: a short timer (restoreScrollTick) keeps applying the position
+! until the range reaches it (or gives up after ~1 s, the text now shorter).
+subroutine restoreDataTabScroll(self, objIdx)
+  use g, only: g_timeout_add, g_object_ref
+  class(zoatabManager) :: self
+  integer, intent(in) :: objIdx
+  type(c_ptr) :: sw, ref
+
+  if (objIdx < 1 .or. objIdx > size(self%scrollV)) return
+  call fitDataTabWidth(self, objIdx)
+  if (self%scrollV(objIdx) < 0.0d0) return
+  sw = dataTabScroller(self, objIdx)
+  if (c_associated(sw) .and. .not. c_associated(rsSw(objIdx))) then
+    ref = g_object_ref(sw)
+    rsSw(objIdx) = sw
+    rsH(objIdx) = self%scrollH(objIdx)
+    rsV(objIdx) = self%scrollV(objIdx)
+    rsTries(objIdx) = 0
+    if (applySavedScroll(objIdx)) continue
+    if (rsTimer == 0) rsTimer = g_timeout_add(20_c_int, c_funloc(restoreScrollTick), c_null_ptr)
+  end if
+  self%scrollH(objIdx) = -1.0d0
+  self%scrollV(objIdx) = -1.0d0
+end subroutine
+
+! Sets the saved position; true once the scroll range reaches it.
+logical function applySavedScroll(k) result(done)
+  integer, intent(in) :: k
+  type(c_ptr) :: va, ha
+  va = gtk_scrolled_window_get_vadjustment(rsSw(k))
+  ha = gtk_scrolled_window_get_hadjustment(rsSw(k))
+  call gtk_adjustment_set_value(va, rsV(k))
+  call gtk_adjustment_set_value(ha, rsH(k))
+  done = gtk_adjustment_get_upper(va) - gtk_adjustment_get_page_size(va) >= rsV(k) - 0.5d0 .and. &
+  &      gtk_adjustment_get_upper(ha) - gtk_adjustment_get_page_size(ha) >= rsH(k) - 0.5d0
+end function
+
+function restoreScrollTick(gdata) result(again) bind(c)
+  use g, only: g_object_unref
+  type(c_ptr), value :: gdata
+  integer(c_int) :: again
+  integer :: k
+  again = 0
+  do k = 1, size(rsSw)
+    if (.not. c_associated(rsSw(k))) cycle
+    rsTries(k) = rsTries(k) + 1
+    if (applySavedScroll(k) .or. rsTries(k) >= 50) then
+      call g_object_unref(rsSw(k))
+      rsSw(k) = c_null_ptr
+    else
+      again = 1
+    end if
+  end do
+  if (again == 0) rsTimer = 0
+end function
+
+! A data-only tab's text view sits in a box inside the tab's scrolled window
+! (settings and text scroll together), where GTK gives it no width of its
+! own: the window's width cut wide tables off.  Ask for the longest line.
+subroutine fitDataTabWidth(self, objIdx)
+  use gtk_sup, only: gtktextiter
+  use g, only: g_object_unref
+  use pango, only: pango_layout_get_pixel_size
+  class(zoatabManager) :: self
+  integer, intent(in) :: objIdx
+  type(c_ptr) :: tv, buffer, layout
+  type(gtktextiter), target :: it
+  integer(c_int) :: i, n, maxc, ok
+  integer(c_int), target :: w, h
+
+  if (.not. allocated(self%tabInfo(objIdx)%tabObj)) return
+  tv = c_null_ptr
+  select type (t => self%tabInfo(objIdx)%tabObj)
+  type is (zoadatatab)
+    tv = t%textView
+  end select
+  if (.not. c_associated(tv)) return
+  buffer = gtk_text_view_get_buffer(tv)
+  n = gtk_text_buffer_get_line_count(buffer)
+  maxc = 0
+  do i = 0, n - 1
+    ok = gtk_text_buffer_get_iter_at_line(buffer, c_loc(it), i)
+    maxc = max(maxc, gtk_text_iter_get_chars_in_line(c_loc(it)))
+  end do
+  ! monospace: ten characters' width / 10
+  layout = gtk_widget_create_pango_layout(tv, "0000000000"//c_null_char)
+  call pango_layout_get_pixel_size(layout, c_loc(w), c_loc(h))
+  call g_object_unref(layout)
+  call gtk_widget_set_size_request(tv, int(real(maxc)*real(w)/10.0) + 24_c_int, -1_c_int)
+end subroutine
+
+! The scrolled window around a data tab's text, or null.
+function dataTabScroller(self, objIdx) result(sw)
+  class(zoatabManager) :: self
+  integer, intent(in) :: objIdx
+  type(c_ptr) :: sw, tv
+
+  sw = c_null_ptr
+  tv = c_null_ptr
+  if (.not. allocated(self%tabInfo(objIdx)%tabObj)) return
+  select type (t => self%tabInfo(objIdx)%tabObj)
+  type is (zoaplotdatatab)
+    tv = t%textView
+  type is (zoadatatab)
+    tv = t%textView
+  end select
+  if (c_associated(tv)) sw = gtk_widget_get_ancestor(tv, gtk_scrolled_window_get_type())
+end function
 
 function  findTabIndex_new(self) result(newTabIndex)
   class(zoatabManager) :: self

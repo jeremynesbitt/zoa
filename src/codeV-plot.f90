@@ -588,8 +588,14 @@ contains
             n = 0
             if (numTokens == 2) then
                 select case (trim(tokens(2)))
-                case ('DIR', '1', '1.0'); n = 1
-                case ('TAN', '2', '2.0'); n = 2
+                case ('DIR'); n = 1
+                case ('TAN'); n = 2
+                case default
+                    ! the settings combo sends its id as a real ("1.000000")
+                    if (isInputNumber(trim(tokens(2)))) then
+                        n = nint(str2real8(trim(tokens(2))))
+                        if (n /= 1 .and. n /= 2) n = 0
+                    end if
                 end select
             end if
             if (n == 0) then
