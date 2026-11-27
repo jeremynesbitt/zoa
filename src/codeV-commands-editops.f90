@@ -1797,16 +1797,16 @@ contains
             if (.not. num .or. v <= 0.0_real64) then
                 call zoa_emit("Error:  AUT: expected WTC weight (greater than 0)", "red"); return
             end if
-            if (nM < 1) then
+            if (lastMeritSet < 1 .or. lastMeritSet > nM) then
                 call zoa_emit("Error:  WTC: no constraint before it", "red"); return
             end if
-            if (meritInUse(nM)%role /= ID_ROLE_CONSTRAINT .or. &
-            &   meritInUse(nM)%conType /= ID_CON_EXACT) then
+            if (meritInUse(lastMeritSet)%role /= ID_ROLE_CONSTRAINT .or. &
+            &   meritInUse(lastMeritSet)%conType /= ID_CON_EXACT) then
                 call zoa_emit("Error:  WTC applies to the preceding = constraint", "red"); return
             end if
-            meritInUse(nM)%role = ID_ROLE_OBJECTIVE
-            meritInUse(nM)%weight = v
-            meritInUse(nM)%fromWTC = .true.
+            meritInUse(lastMeritSet)%role = ID_ROLE_OBJECTIVE
+            meritInUse(lastMeritSet)%weight = v
+            meritInUse(lastMeritSet)%fromWTC = .true.
         end select
     end procedure setErrorFunctionOption
 

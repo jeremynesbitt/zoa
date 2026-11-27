@@ -63,6 +63,16 @@ LCON
 SAV merittest
 RES merittest
 LCON
+! the same operand again replaces it (new target/weight), it is not added
+! twice; a two-sided bound (> and <) stays two constraints
+TAR
+EFL 56 0.25
+TAS = 0.02
+IMD > 35
+IMD < 36
+IMD > 34
+GO
+LCON
 DCON ALL
 LCON
 

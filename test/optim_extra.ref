@@ -223,6 +223,14 @@ All constraints removed
   2   EFL    Operand                55.00000   0.50000
   3   TAS    Constraint   =          0.01000
 General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250
+  #   NAME   ROLE         TYPE        TARGET   WEIGHT
+  -   ----   ----------   ----   -----------   ------
+  1   SPO    Operand                 0.00000   2.00000
+  2   EFL    Operand                56.00000   0.25000
+  3   TAS    Constraint   =          0.02000
+  4   IMD    Constraint   >         34.00000
+  5   IMD    Constraint   <         36.00000
+General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250
 All constraints removed
 No merit entries (operands or constraints) defined
 General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250

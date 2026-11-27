@@ -20,6 +20,7 @@ module zoa_ui_callbacks
   public :: notify_replot, notify_refresh_status, notify_close_all_tabs
   public :: notify_replot_flush
   public :: notify_refresh_sysconfig, zoa_set_refresh_sysconfig_callback
+  public :: notify_refresh_optimizer, zoa_set_refresh_optimizer_callback
   public :: zoa_set_replot_callback, zoa_set_refresh_status_callback, &
             zoa_set_close_all_tabs_callback, zoa_set_replot_flush_callback
   ! notify_show_optimizer_ui, notify_show_editor_ui, notify_show_sysconfig_ui:
@@ -101,6 +102,7 @@ module zoa_ui_callbacks
   procedure(replot_iface),              pointer :: replot_cb             => null()
   procedure(refresh_status_iface),      pointer :: refresh_status_cb     => null()
   procedure(refresh_status_iface),      pointer :: refresh_sysconfig_cb  => null()
+  procedure(refresh_status_iface),      pointer :: refresh_optimizer_cb  => null()
   procedure(close_tabs_iface),          pointer :: close_tabs_cb         => null()
   procedure(show_macro_ui_iface),       pointer :: show_macro_ui_cb      => null()
   procedure(query_confirm_iface),       pointer :: query_confirm_cb      => null()
@@ -139,6 +141,16 @@ contains
   subroutine zoa_set_refresh_status_callback(cb)
     procedure(refresh_status_iface) :: cb
     refresh_status_cb => cb
+  end subroutine
+
+  ! The Optimizer window's refresh (set by optimizer_ui; a no-op when closed).
+  subroutine zoa_set_refresh_optimizer_callback(cb)
+    procedure(refresh_status_iface) :: cb
+    refresh_optimizer_cb => cb
+  end subroutine
+
+  subroutine notify_refresh_optimizer()
+    if (associated(refresh_optimizer_cb)) call refresh_optimizer_cb()
   end subroutine
 
   subroutine zoa_set_refresh_sysconfig_callback(cb)

@@ -256,6 +256,8 @@ module optim_types
     integer :: VARS(1000,2) ! Hard code number of vars for now!  index 1 is surface, index 2 is var type
 
     integer :: nM ! number of merit entries in use (objectives + constraints)
+    ! the entry the last addMeritEntry set (WTC applies to it)
+    integer :: lastMeritSet = 0
 
     integer :: idxConUpdate ! interface with CLI for updating merit entries (UPD CON; CHA n)
 
@@ -267,6 +269,7 @@ module optim_types
 
         nV = 0 ! Num variables is 0
         nM = 0 ! no merit entries in use
+        lastMeritSet = 0
 
         !Initialize for checking later
         evaluators(1:size(evaluators))%name = ''
@@ -464,7 +467,8 @@ module optim_types
         integer, intent(in), optional :: idxToUpdate ! UPD CON; CHA n / UI edit path
         integer, intent(in), optional :: iS, iW, iZ  ! surface / wavelength / zoom
         integer, intent(in), optional :: iS2, iW2, iF, iR
-        integer :: idx, ii
+        integer :: idx, ii, k
+        type(merit_entry) :: e
 
         idx = isNameInEvaluatorList(name)
         if (idx == 0) then
@@ -472,32 +476,56 @@ module optim_types
             return
         end if
 
+        e = evaluators(idx)
+        e%role = role
+        e%targ = targ
+        if (present(conType)) e%conType = conType
+        if (present(weight))  e%weight  = weight
+        if (present(iS)) e%iS = iS
+        if (present(iW)) e%iW = iW
+        if (present(iZ)) e%iZ = iZ
+        if (present(iS2)) e%iS2 = iS2
+        if (present(iW2)) e%iW2 = iW2
+        if (present(iF))  e%iF  = iF
+        if (present(iR))  e%iR  = iR
+
+        ii = 0
         if (present(idxToUpdate)) then
-            if (idxToUpdate > 0 .AND. idxToUpdate <= nM) then
-                ii = idxToUpdate
-            else ! Add to end if the update index is not within the current list
-                nM = nM + 1
-                ii = nM
-            end if
+            if (idxToUpdate > 0 .AND. idxToUpdate <= nM) ii = idxToUpdate
         else
+            ! The same operand again (same name, qualifiers and role) replaces
+            ! the one already entered -- re-entering "UCY S8 0" used to add a
+            ! copy each time, counting it twice in the error function.
+            do k = 1, nM
+                if (sameMeritEntry(meritInUse(k), e)) then
+                    ii = k
+                    exit
+                end if
+            end do
+        end if
+        if (ii == 0) then
             nM = nM + 1
             ii = nM
         end if
-
-        meritInUse(ii) = evaluators(idx)
-        meritInUse(ii)%role = role
-        meritInUse(ii)%targ = targ
-        if (present(conType)) meritInUse(ii)%conType = conType
-        if (present(weight))  meritInUse(ii)%weight  = weight
-        if (present(iS)) meritInUse(ii)%iS = iS
-        if (present(iW)) meritInUse(ii)%iW = iW
-        if (present(iZ)) meritInUse(ii)%iZ = iZ
-        if (present(iS2)) meritInUse(ii)%iS2 = iS2
-        if (present(iW2)) meritInUse(ii)%iW2 = iW2
-        if (present(iF))  meritInUse(ii)%iF  = iF
-        if (present(iR))  meritInUse(ii)%iR  = iR
+        meritInUse(ii) = e
+        lastMeritSet = ii
 
     end subroutine
+
+    ! Same operand: name, kind (objective term / constraint -- a constraint
+    ! WTC moved into the error function still counts as a constraint) and
+    ! every qualifier, and for a constraint its = / > / < (two-sided bounds
+    ! are two constraints); target and weight may differ.
+    logical function sameMeritEntry(a, b)
+        type(merit_entry), intent(in) :: a, b
+        sameMeritEntry = trim(a%name) == trim(b%name) .and. &
+        &   ((a%role == ID_ROLE_CONSTRAINT .or. a%fromWTC) .eqv. &
+        &    (b%role == ID_ROLE_CONSTRAINT .or. b%fromWTC)) .and. a%conType == b%conType .and. &
+        &   a%iS == b%iS .and. a%iW == b%iW .and. a%iZ == b%iZ .and. a%iS2 == b%iS2 .and. &
+        &   a%iW2 == b%iW2 .and. a%iF == b%iF .and. a%iR == b%iR .and. &
+        &   a%density == b%density .and. a%px == b%px .and. a%py == b%py .and. &
+        &   a%hx == b%hx .and. a%hy == b%hy
+    end function
 
     ! Name as shown in LCON / the optimization report: the 4-wide name column,
     ! or the name plus its qualifiers ("UMY S3 W2") when it has any.
@@ -1215,6 +1243,7 @@ module optim_types
         class(optimizer) :: self
 
         nM = 0
+        lastMeritSet = 0
         self%mxt = GEN_MXT_DEFAULT
         self%mnt = GEN_MNT_DEFAULT
         self%mne = GEN_MNE_DEFAULT
@@ -1339,6 +1368,7 @@ module optim_types
                 meritInUse(ii) = meritInUse(ii+1)
             end do
             nM = nM - 1
+            lastMeritSet = 0
         end if
 
     end subroutine

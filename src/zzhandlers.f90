@@ -314,6 +314,11 @@ contains
         ! reentrantly inside a macro/lens update where plot commands are rejected.
         ! Shared with the editor path via gui_replot_flush so snapshotting is unified.
         call gui_replot_flush()
+        ! an open Optimizer window shows merit/settings typed here
+        block
+          use zoa_ui_callbacks, only: notify_refresh_optimizer
+          call notify_refresh_optimizer()
+        end block
         cmd_in_progress = .false.
     end if
 

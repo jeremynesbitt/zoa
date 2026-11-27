@@ -203,6 +203,10 @@ module optimizer_ui
     
 
         call initConstraintColInfo()
+        block
+          use zoa_ui_callbacks, only: zoa_set_refresh_optimizer_callback
+          call zoa_set_refresh_optimizer_callback(optimizer_ui_refresh)
+        end block
         ! Create a modal dialogue
         optimizer_window = gtk_window_new()
     
@@ -474,6 +478,7 @@ module optimizer_ui
     subroutine run_optimizer_cmd(but, gdata) bind(c)
         type(c_ptr), value, intent(in) :: but, gdata
         call PROCESKDP('AUT;GO')
+        call optimizer_ui_refresh()   ! the new values
     end subroutine
 
     subroutine del_optimizer_row(but, gdata) bind(c)
@@ -502,6 +507,15 @@ module optimizer_ui
         optimizer_window = c_null_ptr
     
       end subroutine
+
+    ! Show the current merit list and settings (no-op when the window is
+    ! closed): after a command typed at the command line (UCY S8 0, MXT 30,
+    ! AUT;GO ...), which used to show only after the window was reopened.
+    subroutine optimizer_ui_refresh()
+        if (.not. c_associated(optimizer_window)) return
+        if (c_associated(meritCV)) call rebuildMeritTable(meritCV)
+        call gen_refresh()
+    end subroutine
 
     subroutine optimizer_ui_on_destroy(widget, gdata) bind(c)
         type(c_ptr), value, intent(in) :: widget, gdata
