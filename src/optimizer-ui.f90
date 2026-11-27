@@ -631,13 +631,18 @@ module optimizer_ui
         call gtk_widget_set_name(cv, "Constraint"//c_null_char)
         meritCV = cv
         call createConstraintToolbar(toolBox, cv)
+        call gtk_widget_set_vexpand(toolBox, FALSE)   ! the table takes the height
         call gtk_box_append(boxNew, toolBox)      
 
         call setColumnViewDefault(cv, setConstraintColumns)
     
           swin = gtk_scrolled_window_new()
           call gtk_scrolled_window_set_child(swin, cv)
-          call gtk_scrolled_window_set_min_content_height(swin, 300_c_int) !TODO:  Fix this properly 
+          call gtk_scrolled_window_set_min_content_height(swin, 300_c_int)
+          ! the table takes the extra room when the window grows (the
+          ! buttons below used to spread apart instead)
+          call gtk_widget_set_vexpand(swin, TRUE)
+          call gtk_widget_set_hexpand(swin, TRUE)
           call gtk_box_append(boxNew, swin)
     
         ! Insert row a possible future feature
@@ -655,11 +660,11 @@ module optimizer_ui
 
           call g_signal_connect(selection, 'selection-changed'//c_null_char, c_funloc(constraint_row_selected), dbut)                
     
-          call hl_gtk_box_pack(boxNew, dbut)
+          call hl_gtk_box_pack(boxNew, dbut, expand=FALSE)
     
               ! Also a quit button
           qbut = hl_gtk_button_new("Quit"//c_null_char, clicked=c_funloc(optimizer_ui_destroy), data=optimizer_window)
-          call hl_gtk_box_pack(boxNew,qbut)
+          call hl_gtk_box_pack(boxNew, qbut, expand=FALSE)
     
       end function   
 
