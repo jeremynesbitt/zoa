@@ -1319,7 +1319,8 @@ module codeV_commands
         end if
         ! AUT / TAR (a saved merit block): INT Y|N, interactive optimization
         ! (INT is a legacy word elsewhere)
-        if ((cmd_loop == AUT_LOOP .or. cmd_loop == TAR_LOOP) .and. trim(iptCmd) == 'INT') then
+        if ((cmd_loop == AUT_LOOP .or. cmd_loop == TAR_LOOP .or. cmd_loop == CON_UPDATE_LOOP) &
+            .and. trim(iptCmd) == 'INT') then
             call setOptimInteractive(currentCommand); boolResult = .TRUE.; return
         end if
         ! AUT / TAR: the error function controls (DEL, OBS, SAP, ... mean
@@ -1328,6 +1329,27 @@ module codeV_commands
             select case (trim(iptCmd))
             case ('ERR', 'DEL', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD', 'WTC')
                 call setErrorFunctionOption(currentCommand); boolResult = .TRUE.; return
+            end select
+        end if
+        ! UPD CON (how the optimizer window changes a setting without running
+        ! AUT): the same controls, except WTC (it needs the constraint just
+        ! entered) and a DEL that is not DEL x (DEL CON n keeps its meaning).
+        if (cmd_loop == CON_UPDATE_LOOP) then
+            select case (trim(iptCmd))
+            case ('ERR', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD')
+                call setErrorFunctionOption(currentCommand); boolResult = .TRUE.; return
+            case ('DEL')
+                block
+                    use command_utils, only: isInputNumber
+                    character(len=80) :: dtok(4)
+                    integer :: nd
+                    call parse(trim(currentCommand), ' ', dtok, nd)
+                    if (nd == 2) then
+                        if (isInputNumber(trim(dtok(2)))) then
+                            call setErrorFunctionOption(currentCommand); boolResult = .TRUE.; return
+                        end if
+                    end if
+                end block
             end select
         end if
 

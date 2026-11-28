@@ -182,6 +182,11 @@ module optimizer_ui
     logical :: genRefreshing = .FALSE.
     integer(c_int), target :: genIdx(5) = [1, 2, 3, 4, 5]
     character(len=3), parameter :: GEN_NAMES(5) = ['MXT', 'MNT', 'MNE', 'MNA', 'MAE']
+    ! Optimizer settings: ERR, MXC, MNC, INT, DEL, WTA, OBS, SAP/MER/SAG
+    type(c_ptr) :: optErr = c_null_ptr, optMxc = c_null_ptr, optMnc = c_null_ptr
+    type(c_ptr) :: optInt = c_null_ptr, optDel = c_null_ptr, optWta = c_null_ptr
+    type(c_ptr) :: optObs = c_null_ptr, optPat = c_null_ptr
+    integer(c_int), target :: optNumIdx(3) = [1, 2, 3]
 
     contains
 
@@ -372,8 +377,201 @@ module optimizer_ui
         call gtk_label_set_xalign(note, 0.0_c_float)
         call gtk_box_append(boxGen, note)
 
+        call gtk_box_append(boxGen, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL))
+        call gtk_box_append(boxGen, optim_settings_create())
+
         call gen_refresh()
     end function
+
+    ! Error function, cycle limits and the CDV ray grid.  Each control sends
+    ! its AUT command in an UPD CON loop (set without running the optimizer).
+    function optim_settings_create() result(grid)
+        type(c_ptr) :: grid, lbl
+        character(len=60), target, save :: errItems(5) = [character(len=60) :: &
+            & 'CDV: CODE V error function', 'USR: your objective terms', &
+            & 'BTH: both', 'CON: constraints only (least change)', '']
+        character(len=40), target, save :: patItems(5) = [character(len=40) :: &
+            & 'Circular grid (default)', 'Square grid (SAP)', &
+            & 'Meridional fan (MER)', 'Sagittal fan (SAG)', '']
+        type(c_ptr), target, save :: errPtrs(5), patPtrs(5)
+        integer :: i
+        integer(c_int) :: r
+
+        grid = gtk_grid_new()
+        call gtk_grid_set_column_spacing(grid, 12_c_int)
+        call gtk_grid_set_row_spacing(grid, 6_c_int)
+        call gen_header(grid, 'Command', 0)
+        call gen_header(grid, 'Optimizer setting', 1)
+        call gen_header(grid, 'Value', 2)
+        call gen_header(grid, 'Default', 3)
+        r = 1
+
+        do i = 1, 4
+            errItems(i) = trim(errItems(i))//c_null_char
+            errPtrs(i) = c_loc(errItems(i))
+            patItems(i) = trim(patItems(i))//c_null_char
+            patPtrs(i) = c_loc(patItems(i))
+        end do
+        errPtrs(5) = c_null_ptr
+        patPtrs(5) = c_null_ptr
+
+        call optRow('ERR', 'Error function', '(your terms, else CDV)')
+        optErr = gtk_drop_down_new_from_strings(errPtrs)
+        call g_signal_connect(optErr, "notify::selected"//c_null_char, c_funloc(opt_err_cb))
+        call gtk_grid_attach(grid, optErr, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('MXC', 'Maximum cycles', '25')
+        optMxc = gtk_spin_button_new_with_range(1.0_c_double, 10000.0_c_double, 1.0_c_double)
+        call g_signal_connect(optMxc, "value-changed"//c_null_char, c_funloc(opt_cycles_cb))
+        call gtk_grid_attach(grid, optMxc, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('MNC', 'Minimum cycles', '2')
+        optMnc = gtk_spin_button_new_with_range(0.0_c_double, 10000.0_c_double, 1.0_c_double)
+        call g_signal_connect(optMnc, "value-changed"//c_null_char, c_funloc(opt_cycles_cb))
+        call gtk_grid_attach(grid, optMnc, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('INT', 'Ask to continue after each cycle', 'No')
+        optInt = gtk_check_button_new()
+        call g_signal_connect(optInt, "toggled"//c_null_char, c_funloc(opt_int_cb))
+        call gtk_grid_attach(grid, optInt, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('DEL', 'CDV grid spacing (pupil fraction; 0 = default)', '0.385 (0.22 aspheric)')
+        optDel = hl_gtk_entry_new(editable=TRUE, activate=c_funloc(opt_num_cb), data=c_loc(optNumIdx(1)))
+        call gtk_grid_attach(grid, optDel, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('WTA', 'CDV aperture weighting (1 - WTA*rho^2)', '0.5')
+        optWta = hl_gtk_entry_new(editable=TRUE, activate=c_funloc(opt_num_cb), data=c_loc(optNumIdx(2)))
+        call gtk_grid_attach(grid, optWta, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('OBS', 'CDV central obscuration (pupil fraction)', '0')
+        optObs = hl_gtk_entry_new(editable=TRUE, activate=c_funloc(opt_num_cb), data=c_loc(optNumIdx(3)))
+        call gtk_grid_attach(grid, optObs, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call optRow('SAP', 'CDV ray pattern (SAP / MER / SAG)', 'Circular grid')
+        optPat = gtk_drop_down_new_from_strings(patPtrs)
+        call g_signal_connect(optPat, "notify::selected"//c_null_char, c_funloc(opt_pat_cb))
+        call gtk_grid_attach(grid, optPat, 2_c_int, r-1, 1_c_int, 1_c_int)
+
+        call gtk_widget_set_tooltip_text(optDel, 'Press Enter to apply (DEL value)'//c_null_char)
+        call gtk_widget_set_tooltip_text(optWta, 'Press Enter to apply (WTA value)'//c_null_char)
+        call gtk_widget_set_tooltip_text(optObs, 'Press Enter to apply (OBS value)'//c_null_char)
+        call gtk_widget_set_tooltip_text(optErr, &
+            & 'Not set: your objective terms if there are any, otherwise CDV.'//c_null_char)
+    contains
+        subroutine optRow(cmd, desc, dflt)
+            character(len=*), intent(in) :: cmd, desc, dflt
+            lbl = gtk_label_new(cmd//c_null_char)
+            call gtk_label_set_xalign(lbl, 0.0_c_float)
+            call gtk_grid_attach(grid, lbl, 0_c_int, r, 1_c_int, 1_c_int)
+            lbl = gtk_label_new(desc//c_null_char)
+            call gtk_label_set_xalign(lbl, 0.0_c_float)
+            call gtk_grid_attach(grid, lbl, 1_c_int, r, 1_c_int, 1_c_int)
+            lbl = gtk_label_new(dflt//c_null_char)
+            call gtk_label_set_xalign(lbl, 0.0_c_float)
+            call gtk_grid_attach(grid, lbl, 3_c_int, r, 1_c_int, 1_c_int)
+            r = r + 1
+        end subroutine
+    end function
+
+    ! Show optim's error-function settings in the controls.
+    subroutine opt_refresh()
+        if (.not. c_associated(optErr)) return
+        genRefreshing = .TRUE.
+        select case (optim%errMode)
+        case (ERR_CDV); call gtk_drop_down_set_selected(optErr, 0_c_int)
+        case (ERR_USR); call gtk_drop_down_set_selected(optErr, 1_c_int)
+        case (ERR_BTH); call gtk_drop_down_set_selected(optErr, 2_c_int)
+        case (ERR_CON); call gtk_drop_down_set_selected(optErr, 3_c_int)
+        case default;   call gtk_drop_down_set_selected(optErr, -1_c_int)  ! GTK_INVALID_LIST_POSITION
+        end select
+        call gtk_spin_button_set_value(optMxc, real(optim%mxc, c_double))
+        call gtk_spin_button_set_value(optMnc, real(optim%mnc, c_double))
+        call gtk_check_button_set_active(optInt, merge(TRUE, FALSE, optim%interactive))
+        call setEntry(optDel, optim%cdvDel)
+        call setEntry(optWta, optim%cdvWta)
+        call setEntry(optObs, optim%cdvObs)
+        select case (optim%cdvPattern)
+        case (CDV_SAP); call gtk_drop_down_set_selected(optPat, 1_c_int)
+        case (CDV_MER); call gtk_drop_down_set_selected(optPat, 2_c_int)
+        case (CDV_SAG); call gtk_drop_down_set_selected(optPat, 3_c_int)
+        case default;   call gtk_drop_down_set_selected(optPat, 0_c_int)
+        end select
+        genRefreshing = .FALSE.
+    contains
+        subroutine setEntry(e, v)
+            type(c_ptr), intent(in) :: e
+            real(long), intent(in) :: v
+            call gtk_entry_buffer_set_text(gtk_entry_get_buffer(e), &
+                & trim(adjustl(imp_fmt(v)))//c_null_char, -1_c_int)
+        end subroutine
+    end subroutine
+
+    subroutine opt_send(cmd)
+        character(len=*), intent(in) :: cmd
+        call PROCESKDP('UPD CON; '//cmd//'; GO')
+        call opt_refresh()
+    end subroutine
+
+    subroutine opt_err_cb(widget, pspec, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, pspec, gdata
+        character(len=3), parameter :: words(4) = ['CDV', 'USR', 'BTH', 'CON']
+        integer :: k
+        if (genRefreshing) return
+        k = int(gtk_drop_down_get_selected(widget)) + 1
+        if (k < 1 .or. k > 4) return
+        call opt_send('ERR '//words(k))
+    end subroutine
+
+    subroutine opt_pat_cb(widget, pspec, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, pspec, gdata
+        if (genRefreshing) return
+        select case (int(gtk_drop_down_get_selected(widget)))
+        case (1); call opt_send('SAP Y')
+        case (2); call opt_send('MER Y')
+        case (3); call opt_send('SAG Y')
+        case (0); call opt_send('SAP N')
+        end select
+    end subroutine
+
+    subroutine opt_cycles_cb(widget, gdata) bind(c)
+        use type_utils, only: int2str
+        type(c_ptr), value, intent(in) :: widget, gdata
+        if (genRefreshing) return
+        if (c_associated(widget, optMxc)) then
+            call PROCESKDP('MXC '//trim(int2str(gtk_spin_button_get_value_as_int(widget))))
+        else
+            call PROCESKDP('MNC '//trim(int2str(gtk_spin_button_get_value_as_int(widget))))
+        end if
+        call opt_refresh()
+    end subroutine
+
+    subroutine opt_int_cb(widget, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, gdata
+        if (genRefreshing) return
+        if (gtk_check_button_get_active(widget) /= 0) then
+            call opt_send('INT Y')
+        else
+            call opt_send('INT N')
+        end if
+    end subroutine
+
+    subroutine opt_num_cb(widget, gdata) bind(c)
+        use gtk_sup, only: c_f_string_copy
+        use command_utils, only: isInputNumber
+        use zoa_output, only: zoa_emit
+        type(c_ptr), value, intent(in) :: widget, gdata
+        integer(c_int), pointer :: idx
+        character(len=3), parameter :: words(3) = ['DEL', 'WTA', 'OBS']
+        character(len=80) :: text
+        call c_f_pointer(gdata, idx)
+        call c_f_string_copy(gtk_entry_buffer_get_text(gtk_entry_get_buffer(widget)), text)
+        if (isInputNumber(trim(adjustl(text)))) then
+            call opt_send(words(idx)//' '//trim(adjustl(text)))
+        else
+            call zoa_emit(words(idx)//': "'//trim(adjustl(text))//'" is not a number', "red")
+            call opt_refresh()
+        end if
+    end subroutine
 
     subroutine gen_header(grid, text, col)
         type(c_ptr), intent(in) :: grid
@@ -417,6 +615,7 @@ module optimizer_ui
             end if
         end do
         genRefreshing = .FALSE.
+        call opt_refresh()
     end subroutine
 
     subroutine gen_toggled_cb(widget, gdata) bind(c)
@@ -524,6 +723,8 @@ module optimizer_ui
         genEntries = c_null_ptr
         impEntry = c_null_ptr
         meritCV = c_null_ptr
+        optErr = c_null_ptr; optMxc = c_null_ptr; optMnc = c_null_ptr; optInt = c_null_ptr
+        optDel = c_null_ptr; optWta = c_null_ptr; optObs = c_null_ptr; optPat = c_null_ptr
     end subroutine
 
     subroutine initConstraintColInfo()

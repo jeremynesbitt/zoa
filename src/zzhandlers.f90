@@ -138,6 +138,22 @@ contains
 
   end subroutine pending_events
 
+  ! Pango markup escape of plain text (& < >; the span's quotes are ')
+  function markupEscape(t) result(r)
+    character(len=*), intent(in) :: t
+    character(len=:), allocatable :: r
+    integer :: i
+    r = ''
+    do i = 1, len(t)
+      select case (t(i:i))
+      case ('&'); r = r//'&amp;'
+      case ('<'); r = r//'&lt;'
+      case ('>'); r = r//'&gt;'
+      case default; r = r//t(i:i)
+      end select
+    end do
+  end function
+
   subroutine updateTerminalLog(ftext, txtColor)
       USE GLOBALS
       use global_widgets
@@ -175,8 +191,10 @@ contains
 
     if (ftext.ne."  ") THEN
 
+      ! The text is plain: escape & < > so a message such as "POS <config
+      ! number>" or "NAME = value (or > <)" is shown, not rejected as markup.
       markup ="<span foreground='"//trim(txtColor)// &
-      & "'>"//trim(ftext)//"</span>"//C_NEW_LINE//c_null_char//c_null_char
+      & "'>"//markupEscape(trim(ftext))//"</span>"//C_NEW_LINE//c_null_char//c_null_char
       ! Added this because for some strings, gtk would throw a parsing error
       ! Could not fiure out the pattern but found that if I don't let gtk calc the
       ! size of the buffer it seems to work every time

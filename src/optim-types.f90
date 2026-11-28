@@ -576,6 +576,7 @@ module optim_types
             case ('F'); names(j) = 'Field'
             case ('R'); names(j) = 'Ray'
             case ('Z'); names(j) = 'Zoom'
+            case ('M'); names(j) = 'MEC (Y/N)'
             end select
         end do
     end function
@@ -594,7 +595,8 @@ module optim_types
             return
         end if
         select case (trim(name))
-        case ('CT', 'ET', 'SD', 'ATC', 'ATE'); lay = 'S'
+        case ('ET');                          lay = 'SM'   ! M: the MEC flag
+        case ('CT', 'SD', 'ATC', 'ATE');      lay = 'S'
         case ('OAL', 'EFY', 'EFX');           lay = 'G'
         ! third order: one surface's contribution or a range's sum (at the
         ! reference wavelength only: the Seidel sums are of its paraxial
@@ -639,6 +641,7 @@ module optim_types
         case ('F'); if (e%iF > 0)  t = int2str(e%iF)
         case ('R'); if (e%iR > 0)  t = int2str(e%iR)
         case ('Z'); if (e%iZ > 0)  t = int2str(e%iZ)
+        case ('M'); if (e%mec) t = 'MEC'
         end select
     end function
 
@@ -660,6 +663,14 @@ module optim_types
         do j = 1, min(len_trim(lay), size(pars))
             p = adjustl(pars(j))
             if (len_trim(p) == 0) cycle
+            ! the MEC flag cell: MEC / Y / YES sets it, anything else clears it
+            if (lay(j:j) == 'M') then
+                select case (trim(p))
+                case ('MEC', 'mec', 'Mec', 'Y', 'y', 'YES', 'yes', 'Yes')
+                    q = trim(q)//' MEC'
+                end select
+                cycle
+            end if
             select case (lay(j:j))
             case ('G'); letter = 'S'
             case ('V'); letter = 'W'

@@ -393,3 +393,26 @@ CT S5 MEC > 1
 ET S5 IDS > 1
 ET S5 MEC 1.1 0.5 > 1
 GO
+
+! ---- Error-function settings set in UPD CON (the optimizer window's path) ----
+! ERR / DEL / WTA / OBS / SAP|MER|SAG / INT are AUT words; UPD CON accepts them
+! too (without running the optimizer).  DEL CON n keeps its meaning there.  The
+! settings are saved with the merit block (SAV shows them), and an out-of-range
+! value is rejected as in AUT.
+RES osdtriplet
+TAR
+EFL = 50
+GO
+UPD CON
+ERR CDV
+DEL 0.3
+WTA 0.25
+OBS 0.1
+MER Y
+INT N
+WTA 2
+GO
+MXC 12
+MNC 3
+SAV upderr
+PRT upderr
