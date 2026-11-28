@@ -148,6 +148,14 @@ end function
   integer(kind=c_int), parameter :: ID_COL_GLASS = 7
   integer(kind=c_int), parameter :: ID_COL_CLAP = 10
   integer(kind=c_int), parameter :: ID_COL_INDEX = 11
+  ! Mode (RMD): Refract / Reflect / TIR, shown after Glass (its own ID,
+  ! beyond the extra-param columns 9..24)
+  integer(kind=c_int), parameter :: ID_COL_MODE = 25
+  ! Set while bind_cb sets the Mode dropdown from the lens
+  logical :: binding_mode = .false.
+  ! The right-click surface-operations popover, and the row it is for
+  type(c_ptr) :: surfOpsPopover = c_null_ptr
+  integer, target :: surfOpIds(4) = [1, 2, 3, 4]
 
 
 
@@ -167,6 +175,11 @@ contains
     call gtk_window_destroy(gdata)
 
     lens_editor_window = c_null_ptr
+    surfOpsPopover = c_null_ptr
+    block
+      use ui_tilt_page, only: tilt_page_reset
+      call tilt_page_reset()
+    end block
 
   end subroutine lens_editor_destroy
 
@@ -199,7 +212,16 @@ contains
 
     boxSolve = lens_editor_create_table()
 
-    call gtk_window_set_child(lens_editor_window, boxSolve)
+    ! Pages: the surface table, and the tilts & decenters of each surface
+    block
+      use ui_tilt_page, only: tilt_page_create
+      integer(c_int) :: pg
+      nbk = gtk_notebook_new()
+      pg = gtk_notebook_append_page(nbk, boxSolve, gtk_label_new_with_mnemonic("_Surfaces"//c_null_char))
+      pg = gtk_notebook_append_page(nbk, tilt_page_create(lens_editor_window), &
+      &    gtk_label_new_with_mnemonic("_Tilts & Decenters"//c_null_char))
+      call gtk_window_set_child(lens_editor_window, nbk)
+    end block
 
 
     call g_signal_connect(lens_editor_window, "destroy"//c_null_char, c_funloc(lens_editor_destroy), lens_editor_window)
@@ -388,6 +410,16 @@ function getExtraParams(surf, surfType) result(extraParams)
 
   extraParams = 0.0d0
 
+  ! A lens module's front surface: MFL MFF MBF MEN MED MFD
+  block
+    use lens_module, only: lm_is_front, lm_store
+    if (lm_is_front(surf)) then
+      extraParams(1:6) = [lm_store(surf)%efl, lm_store(surf)%mff, lm_store(surf)%mbf, &
+      &                   lm_store(surf)%men, lm_store(surf)%med, lm_store(surf)%mfd]
+      return
+    end if
+  end block
+
   ! Read from typed surface if available (data(1:num_params) are the display values).
   if (allocated(ldm%surfaces)) then
     if (surf >= lbound(ldm%surfaces,1) .and. surf <= ubound(ldm%surfaces,1)) then
@@ -462,8 +494,8 @@ function buildLensEditTable() result(store)
 
     store = g_list_store_new(G_TYPE_OBJECT)
     do i=1,curr_lens_data%num_surfaces
-      extraParams = getExtraParams(i-1,ldm%getSurfTypeName(i-1))
-    store = append_lens_model(store, surfIdx(i), isRefSurface(i), trim(surfaceLabels(i))//c_null_char, trim(ldm%getSurfTypeName(i-1))//c_null_char, &
+      extraParams = getExtraParams(i-1,editorSurfTypeName(i-1))
+    store = append_lens_model(store, surfIdx(i), isRefSurface(i), trim(surfaceLabels(i))//c_null_char, trim(editorSurfTypeName(i-1))//c_null_char, &
     & real(curr_lens_data%radii(i),8), radPickups(i), real(curr_lens_data%thicknesses(i),8), thiPickups(i), &
     & trim(curr_lens_data%glassnames(i))//c_null_char, clearApertures(i), real(curr_lens_data%surf_index(i),8), extraParams)
     end do
@@ -569,7 +601,7 @@ function buildLensEditTable() result(store)
   function getSurfaceTypesAsCStringArray() result(c_ptr_array)
     use mod_surface_type, only: NUM_SURFACE_TYPES, SURFACE_TYPE_NAMES
     integer :: i
-    type(c_ptr), dimension(NUM_SURFACE_TYPES+1) :: c_ptr_array
+    type(c_ptr), dimension(NUM_SURFACE_TYPES+2) :: c_ptr_array
     character(kind=c_char), dimension(:), allocatable :: strTmp
     character(kind=c_char), pointer, dimension(:) :: ptrTmp
 
@@ -580,7 +612,13 @@ function buildLensEditTable() result(store)
       c_ptr_array(i) = c_loc(ptrTmp(1))
       nullify(ptrTmp)
     end do
-    c_ptr_array(NUM_SURFACE_TYPES+1) = c_null_ptr
+    ! the editor's own extra type (MOD): a lens module, Sk and Sk+1
+    call convert_f_string("Lens Module", strTmp)
+    allocate(ptrTmp(size(strTmp)))
+    ptrTmp(:) = strTmp(:)
+    c_ptr_array(NUM_SURFACE_TYPES+1) = c_loc(ptrTmp(1))
+    nullify(ptrTmp)
+    c_ptr_array(NUM_SURFACE_TYPES+2) = c_null_ptr
 
   end function
 
@@ -1132,6 +1170,16 @@ call convert_c_string(cStr, rcCode)
 
 surfIdx = getSurfaceIndexFromRowColumnCode(trim(rcCode), colIdx)
 cmd = ldm%getExtraParamCmd(surfIdx, colIdx-extra_param_start+1)
+block
+  use lens_module, only: lm_is_front
+  character(len=3), parameter :: lmCmds(6) = ['MFL', 'MFF', 'MBF', 'MEN', 'MED', 'MFD']
+  integer :: jp
+  if (lm_is_front(surfIdx)) then
+    jp = colIdx-extra_param_start+1
+    cmd = ''
+    if (jp >= 1 .and. jp <= 6) cmd = lmCmds(jp)
+  end if
+end block
 
 if (len(trim(cmd)) > 0) then
   call PROCESSILENT(trim(cmd)//" S"//trim(int2str(surfIdx))//" "//trim(ftext))
@@ -1387,6 +1435,10 @@ function colToPikupJ(surf, colIdx) result(jIdx)
   integer :: jIdx
 
   jIdx = 0
+  block
+    use lens_module, only: lm_is_front
+    if (lm_is_front(surf) .and. colIdx >= extra_param_start) return
+  end block
   select case (colIdx)
   case(ID_COL_RADIUS)
     jIdx = ID_PICKUP_RAD
@@ -1482,11 +1534,34 @@ subroutine updateSurfaceType(widget, gdata) bind(c)
   call convert_c_string(cStr, rcCode)
   surfIdx = getSurfaceIndexFromRowColumnCode(trim(rcCode))
 
-  ! dropdown entries are SURFACE_TYPE_NAMES, 0-based
+  ! dropdown entries are SURFACE_TYPE_NAMES then Lens Module, 0-based
+  if (binding_mode) return
   selection = gtk_drop_down_get_selected(widget)
-  if (selection < 0 .or. selection >= NUM_SURFACE_TYPES) return
-  newType = SURFACE_TYPE_NAMES(selection+1)
-  if (trim(newType) == trim(ldm%getSurfTypeName(surfIdx))) return
+  if (selection < 0 .or. selection > NUM_SURFACE_TYPES) return
+  if (selection == NUM_SURFACE_TYPES) then
+    newType = 'Lens Module'
+  else
+    newType = SURFACE_TYPE_NAMES(selection+1)
+  end if
+  if (trim(newType) == trim(editorSurfTypeName(surfIdx))) return
+
+  if (trim(newType) == 'Lens Module') then
+    block
+      use ui_command_prompt, only: command_prompt_open
+      character(len=8) :: sk
+      sk = 'S'//trim(int2str(surfIdx))
+      call command_prompt_open(lens_editor_window, "Lens Module (MOD)", &
+      & 'MOD '//trim(sk)//' ; MFL '//trim(sk)//' %1', [character(len=24) :: "Focal length (MFL)"], &
+      & [-100000], [100000], [50], note="Surfaces "//trim(int2str(surfIdx))//" and "// &
+      & trim(int2str(surfIdx+1))//" become a lens module (both flat, the gap air).  "// &
+      & "Its other data is in the Par columns and the right-click menu.")
+    end block
+    call rebuildLensEditorTable()   ! back to the current type until it is sent
+    return
+  end if
+  ! leaving a lens module: SPH removes it first
+  if (trim(editorSurfTypeName(surfIdx)) == 'Lens Module') &
+    call PROCESSILENT("SPH S"//trim(int2str(surfIdx)))
 
   select case (trim(newType))
   case('Sphere')
@@ -1499,6 +1574,150 @@ subroutine updateSurfaceType(widget, gdata) bind(c)
 
 end subroutine
 
+
+! The type shown in the Surface Type column: a lens module's front surface
+! is "Lens Module", else the surface's own type.
+function editorSurfTypeName(s) result(nm)
+  use lens_module, only: lm_is_front
+  use mod_lens_data_manager, only: ldm
+  integer, intent(in) :: s
+  character(len=24) :: nm
+  if (lm_is_front(s)) then
+    nm = 'Lens Module'
+  else
+    nm = ldm%getSurfTypeName(s)
+  end if
+end function
+
+! The Mode dropdown's entries, as the C string array gtk_drop_down wants
+function modeStrings() result(ptrs)
+  type(c_ptr) :: ptrs(4)
+  character(len=8), target, save :: names(3) = ['Refract'//c_null_char, 'Reflect'//c_null_char, &
+                                                'TIR'//c_null_char//'    ']
+  ptrs(1) = c_loc(names(1)); ptrs(2) = c_loc(names(2)); ptrs(3) = c_loc(names(3))
+  ptrs(4) = c_null_ptr
+end function
+
+! 0 Refract, 1 Reflect, 2 TIR -- from the surface's glass name
+integer function modeIndexOfGlass(glass)
+  character(len=*), intent(in) :: glass
+  modeIndexOfGlass = 0
+  if (len(glass) >= 7) then
+    if (glass(1:7) == 'REFLTIR') then
+      modeIndexOfGlass = 2
+      return
+    end if
+  end if
+  if (len(glass) >= 4) then
+    if (glass(1:4) == 'REFL') modeIndexOfGlass = 1
+  end if
+end function
+
+! Mode chosen: RMD Sk REFR|REFL|TIR, only when it differs from the
+! surface's mode (RMD REFR makes the surface air, so a refracting glass
+! surface must not get it).
+subroutine modeChanged(widget, pspec, gdata) bind(c)
+  use type_utils, only: int2str
+  use zoa_ui_callbacks, only: notify_replot_flush
+  type(c_ptr), value, intent(in) :: widget, pspec, gdata
+  character(len=100) :: rcCode
+  character(len=4), parameter :: words(0:2) = ['REFR', 'REFL', 'TIR ']
+  integer :: surfIdx, sel
+  if (binding_mode) return
+  call convert_c_string(gtk_widget_get_name(widget), rcCode)
+  surfIdx = getSurfaceIndexFromRowColumnCode(trim(rcCode))
+  sel = int(gtk_drop_down_get_selected(widget))
+  if (sel < 0 .or. sel > 2) return
+  if (sel == modeIndexOfGlass(trim(curr_lens_data%glassnames(surfIdx+1)))) return
+  call PROCESKDP('RMD S'//trim(int2str(surfIdx))//' '//trim(words(sel)))
+  call notify_replot_flush()
+end subroutine
+
+! The Aperture cell's "..." button: the aperture dialog for its surface
+! (the cell box is named R<surface>C8 by bind_cb).
+subroutine aperture_button_clicked(widget, gdata) bind(c)
+  use ui_aperture_dialog, only: aperture_dialog_open
+  type(c_ptr), value, intent(in) :: widget, gdata
+  character(len=100) :: rcCode
+  call convert_c_string(gtk_widget_get_name(gtk_widget_get_parent(widget)), rcCode)
+  call aperture_dialog_open(lens_editor_window, getSurfaceIndexFromRowColumnCode(trim(rcCode)))
+end subroutine
+
+! Right-click in the table: a popover of surface operations for the
+! selected row; each asks for the rest of its command (ui_command_prompt).
+subroutine lens_edit_right_click(gesture, n_press, x, y, gdata) bind(c)
+  type(c_ptr), value, intent(in) :: gesture, gdata
+  integer(c_int), value, intent(in) :: n_press
+  real(c_double), value, intent(in) :: x, y
+  type(c_ptr) :: widget, box, b
+  type, bind(c) :: gdk_rect          ! GdkRectangle
+    integer(c_int) :: x, y, width, height
+  end type
+  type(gdk_rect), target :: rect
+
+  widget = gtk_event_controller_get_widget(gesture)
+  if (c_associated(surfOpsPopover)) call gtk_widget_unparent(surfOpsPopover)
+  surfOpsPopover = gtk_popover_new()
+  box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2_c_int)
+  b = gtk_button_new_with_label("Break Cemented Surface... (BRE)"//c_null_char)
+  call gtk_button_set_has_frame(b, FALSE)
+  call g_signal_connect(b, "clicked"//c_null_char, c_funloc(surf_op_click), c_loc(surfOpIds(1)))
+  call gtk_box_append(box, b)
+  b = gtk_button_new_with_label("Copy Surfaces... (COP)"//c_null_char)
+  call gtk_button_set_has_frame(b, FALSE)
+  call g_signal_connect(b, "clicked"//c_null_char, c_funloc(surf_op_click), c_loc(surfOpIds(2)))
+  call gtk_box_append(box, b)
+  b = gtk_button_new_with_label("Flip Surfaces... (FLY)"//c_null_char)
+  call gtk_button_set_has_frame(b, FALSE)
+  call g_signal_connect(b, "clicked"//c_null_char, c_funloc(surf_op_click), c_loc(surfOpIds(3)))
+  call gtk_box_append(box, b)
+  b = gtk_button_new_with_label("Lens Module Data... (MWL, MCO)"//c_null_char)
+  call gtk_button_set_has_frame(b, FALSE)
+  call g_signal_connect(b, "clicked"//c_null_char, c_funloc(surf_op_click), c_loc(surfOpIds(4)))
+  block
+    use lens_module, only: lm_is_front
+    if (.not. lm_is_front(max(0, int(getCurrentLensEditorRow())))) call gtk_widget_set_sensitive(b, FALSE)
+  end block
+  call gtk_box_append(box, b)
+  call gtk_popover_set_child(surfOpsPopover, box)
+  call gtk_widget_set_parent(surfOpsPopover, widget)
+  rect%x = int(x, c_int); rect%y = int(y, c_int); rect%width = 1; rect%height = 1
+  call gtk_popover_set_pointing_to(surfOpsPopover, c_loc(rect))
+  call gtk_popover_popup(surfOpsPopover)
+end subroutine
+
+subroutine surf_op_click(widget, gdata) bind(c)
+  use ui_command_prompt, only: command_prompt_open
+  use mod_system, only: sys_last_surf
+  type(c_ptr), value, intent(in) :: widget, gdata
+  integer, pointer :: which
+  integer :: row, last
+  call c_f_pointer(gdata, which)
+  if (c_associated(surfOpsPopover)) call gtk_popover_popdown(surfOpsPopover)
+  row = max(1, int(getCurrentLensEditorRow()))
+  last = max(1, nint(sys_last_surf()))
+  select case (which)
+  case (1)
+    call command_prompt_open(lens_editor_window, "Break Cemented Surface (BRE)", "BRE S%1", &
+    & [character(len=20) :: "Surface"], [1], [last-1], [row], &
+    & note="Insert an air-spaced copy of the cemented surface ahead of it.")
+  case (2)
+    call command_prompt_open(lens_editor_window, "Copy Surfaces (COP)", "COP S%1..%2 S%3", &
+    & [character(len=20) :: "First surface", "Last surface", "Insert ahead of"], &
+    & [1, 1, 1], [last-1, last-1, last], [row, min(row+1, last-1), last], &
+    & note="Copy surfaces and insert the copies ahead of a surface.")
+  case (4)
+    block
+      use ui_lensmodule_dialog, only: lensmodule_dialog_open
+      call lensmodule_dialog_open(lens_editor_window, max(0, int(getCurrentLensEditorRow())))
+    end block
+  case (3)
+    call command_prompt_open(lens_editor_window, "Flip Surfaces (FLY)", "FLY S%1..%2", &
+    & [character(len=20) :: "First surface", "Last surface"], &
+    & [1, 1], [last-1, last-1], [row, min(row+1, last-1)], &
+    & note="Reverse the order of a range of surfaces.")
+  end select
+end subroutine
 
 subroutine setup_cb(factory,listitem, gdata) bind(c)
   use gtk_hl_entry
@@ -1554,10 +1773,18 @@ subroutine setup_cb(factory,listitem, gdata) bind(c)
     call gtk_box_append(boxS, entryCB)
     call gtk_box_append(boxS, menuB)
     call gtk_list_item_set_child(listitem, boxS)
-  case(8) ! Aperture
+  case(ID_COL_MODE) ! Mode (RMD)
+    dropDown = gtk_drop_down_new_from_strings(modeStrings())
+    call gtk_list_item_set_child(listitem, dropDown)
+  case(8) ! Aperture: the radius (CIR), and "..." for the aperture dialog
     boxS = hl_gtk_box_new(horizontal=TRUE, spacing=0_c_int)
     entryCB = hl_gtk_entry_new(10_c_int, editable=TRUE, activate=c_funloc(cell_changed), data=g_strdup('CIR'))
     call gtk_box_append(boxS, entryCB)
+    menuB = gtk_button_new_with_label("..."//c_null_char)
+    call gtk_widget_set_tooltip_text(menuB, &
+    & "Aperture shape, decenter, rotation, obscuration and edge"//c_null_char)
+    call g_signal_connect(menuB, "clicked"//c_null_char, c_funloc(aperture_button_clicked), c_null_ptr)
+    call gtk_box_append(boxS, menuB)
     call gtk_list_item_set_child(listitem, boxS)      
     
   ! Extra params (surface-type-specific: conic + asphere coefficients).
@@ -1578,7 +1805,7 @@ end subroutine
 
 subroutine bind_cb(factory,listitem, gdata) bind(c)
   use type_utils
-  use mod_surface_type, only: surface_type_index
+  use mod_surface_type, only: surface_type_index, NUM_SURFACE_TYPES
   use mod_lens_data_manager, only: ldm
   type(c_ptr), value :: factory
   type(c_ptr), value :: listitem, gdata
@@ -1613,7 +1840,13 @@ subroutine bind_cb(factory,listitem, gdata) bind(c)
    case(4)
     cStr = lens_item_get_surface_type(item)
     call convert_c_string(cStr, colName)
-    call gtk_drop_down_set_selected(label, int(surface_type_index(trim(colName)), c_int))
+    binding_mode = .true.
+    if (trim(colName) == 'Lens Module') then
+      call gtk_drop_down_set_selected(label, int(NUM_SURFACE_TYPES, c_int))
+    else
+      call gtk_drop_down_set_selected(label, int(surface_type_index(trim(colName)), c_int))
+    end if
+    binding_mode = .false.
     !call gtk_label_set_text(label, trim(colName)//c_null_char)    
    case(5)
     colName = trim(real2str(lens_item_get_surface_radius(item)))//c_null_char  
@@ -1685,6 +1918,12 @@ subroutine bind_cb(factory,listitem, gdata) bind(c)
         call gtk_menu_button_set_icon_name(menuCB, 'letter-blank'//c_null_char)
       end if
     end block
+  case(ID_COL_MODE) ! Mode, from the glass name RMD sets (REFL, REFLTIR[O])
+    cStr = lens_item_get_glass(item)
+    call convert_c_string(cStr, colName)
+    binding_mode = .true.
+    call gtk_drop_down_set_selected(label, int(modeIndexOfGlass(trim(colName)), c_int))
+    binding_mode = .false.
   case(8) ! Clear Aperture
     colName = trim(real2str(lens_item_get_aperture(item)))//c_null_char  
     entryCB = gtk_widget_get_first_child(label)  
@@ -1727,8 +1966,21 @@ subroutine bind_cb(factory,listitem, gdata) bind(c)
     ! Encode row and column for later use  
      call gtk_widget_set_name(label,"R"//trim(int2str(lens_item_get_surface_number(item)))//"C"//trim(int2str(ID_COL))//c_null_char)
 
-     if (ID_COL == 4) then 
-     call g_signal_connect(label, "notify::selected"//c_null_char, c_funloc(updateSurfaceType), c_null_ptr)
+     ! (once per widget: list items are recycled and bind repeats -- each
+     ! repeat used to add another handler)
+     if (ID_COL == 4) then
+       if (.not. c_associated(g_object_get_data(label, "zoa-type-connected"//c_null_char))) then
+         call g_signal_connect(label, "notify::selected"//c_null_char, c_funloc(updateSurfaceType), c_null_ptr)
+         call g_object_set_data(label, "zoa-type-connected"//c_null_char, label)
+       end if
+     end if
+
+     ! Mode dropdown: connect once per widget (list items are recycled)
+     if (ID_COL == ID_COL_MODE) then
+       if (.not. c_associated(g_object_get_data(label, "zoa-mode-connected"//c_null_char))) then
+         call g_signal_connect(label, "notify::selected"//c_null_char, c_funloc(modeChanged), c_null_ptr)
+         call g_object_set_data(label, "zoa-mode-connected"//c_null_char, label)
+       end if
      end if
 
      ! Ref (aperture stop) radio: choosing a surface moves the stop there.
@@ -1820,6 +2072,11 @@ subroutine rebuildLensEditorTable()
 
   call setLensEditColumns(cv)
 
+  block
+    use ui_tilt_page, only: tilt_page_refresh
+    call tilt_page_refresh()
+  end block
+
   ! Set selection to previous
   if (oldPos >= 0_c_int) then
     call gtk_single_selection_set_selected(selection, oldPos)
@@ -1870,6 +2127,16 @@ subroutine setLensEditColumns(colView)
     end if
     call gtk_column_view_append_column (colView, column)
     call g_object_unref (column)      
+    if (ii == 7) then
+      factory = gtk_signal_list_item_factory_new()
+      call g_signal_connect(factory, "setup"//c_null_char, c_funloc(setup_cb),c_loc(colIDs(ID_COL_MODE)))
+      call g_signal_connect(factory, "bind"//c_null_char, c_funloc(bind_cb),c_loc(colIDs(ID_COL_MODE)))
+      column = gtk_column_view_column_new("Mode"//c_null_char, factory)
+      call gtk_column_view_column_set_id(column, trim(int2str(colIDs(ID_COL_MODE))))
+      call gtk_column_view_column_set_resizable(column, 1_c_int)
+      call gtk_column_view_append_column (colView, column)
+      call g_object_unref (column)
+    end if
   end do
 
   ! Do extra params separately for now
@@ -1909,6 +2176,15 @@ subroutine updateColumnHeadersIfNeeded(surfIdx)
 
   ! Prefer typed surface's param_names when the surface object is loaded.
   typedFound = .false.
+  block
+    use lens_module, only: lm_is_front
+    if (lm_is_front(surfIdx)) then
+      colNames(1) = "MFL (focal length)"; colNames(2) = "MFF (front focus)"
+      colNames(3) = "MBF (back focus)";   colNames(4) = "MEN (pupil)"
+      colNames(5) = "MED (pupil dia.)";   colNames(6) = "MFD (field)"
+      typedFound = .true.
+    end if
+  end block
   if (allocated(ldm%surfaces)) then
     if (surfIdx >= lbound(ldm%surfaces,1) .and. surfIdx <= ubound(ldm%surfaces,1)) then
       if (allocated(ldm%surfaces(surfIdx)%s)) then
@@ -2018,6 +2294,16 @@ end subroutine
       ! buttons grow when the window was enlarged while the table stayed put).
       call gtk_widget_set_vexpand(swin, TRUE)
       call gtk_box_append(boxNew, swin)
+
+      ! Right-click: surface operations (BRE / COP / FLY) for the row
+      block
+        type(c_ptr) :: rclick
+        rclick = gtk_gesture_click_new()
+        call gtk_gesture_single_set_button(rclick, 3_c_int)
+        call g_signal_connect(rclick, "pressed"//c_null_char, c_funloc(lens_edit_right_click), c_null_ptr)
+        call gtk_widget_add_controller(swin, rclick)
+        surfOpsPopover = c_null_ptr
+      end block
 
       ! Insert row above selection
       ibut = hl_gtk_button_new("Insert row"//c_null_char, &
