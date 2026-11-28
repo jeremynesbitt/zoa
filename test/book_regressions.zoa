@@ -1,5 +1,6 @@
 ! Regressions found running the "Designing Optics Using CODE V" examples
-! a missing lens file is reported, and FIR without a lens refuses (crashed)
+! a missing lens file is reported (the startup lens -- the new-lens
+! template -- stays; with no lens FIR used to crash)
 RES nosuchlens
 FIR
 ! THI SI (image defocus): paraxial slopes, THO, FNO and exit pupil stay

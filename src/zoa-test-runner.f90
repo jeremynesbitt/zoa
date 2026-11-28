@@ -27,7 +27,7 @@ program zoa_test_runner
                          absolute_path, change_directory
   use zoa_output, only: zoa_set_output_handler
   use zoa_test_capture
-  use zoa_headless, only: zoa_headless_init
+  use zoa_headless, only: zoa_headless_init, ensure_startup_lens
   use zoa_file_handler, only: process_zoa_file, preferencesIsolated
   use zoa_plot_output, only: enable_plot_announcements
   implicit none
@@ -73,6 +73,7 @@ program zoa_test_runner
   call prepare_test_home()
   call zoa_headless_init()
   call isolate_test_files(trim(test_file))
+  call ensure_startup_lens()
   call clear_capture()
 
   ! Each process uses its own plot directory; no wildcard cleanup is needed.

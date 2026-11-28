@@ -600,6 +600,11 @@ contains
     CALL INITKDP
     call applyGlassCatalogDirFromPrefs()
     call refreshLensDataStruct()
+    ! no auto-saved lens (first launch, Temp cleared): the new-lens template
+    block
+      use zoa_headless, only: ensure_startup_lens
+      call ensure_startup_lens()
+    end block
     ! INITKDP just reloaded the auto-saved lens; bring back the plots that were
     ! saved alongside it (the window is presented and the tab manager is live).
     call gui_restore_startup_plots()

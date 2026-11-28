@@ -44,6 +44,7 @@ program zoa_server
   ! Suppress PRINT noise while preserving the original stdout destination.
   call silence_stdout()
   call zoa_headless_init()
+  call ensure_startup_lens()
   call restore_stdout()
 
   ! Register capture handler for all output

@@ -1,7 +1,7 @@
 ! Through-focus range (CODE V FFO / IFO / NFO): system data that is set,
 ! queried, saved with the lens, exported to CODE V and reset by a new lens.
-! (first: CODE V export/import of the startup lens, whose bare WL line hung
-! the importer)
+! (first: CODE V export/import of the startup lens -- the new-lens template;
+! when startup left no lens, its bare WL line hung the importer)
 ZOA2CV blank.seq
 CV2PRG blank.seq
 RES osdtriplet

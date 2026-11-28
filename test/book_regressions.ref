@@ -1,5 +1,23 @@
 Error:  Lens file not found: nosuchlens
-FIR: no lens is loaded
+ENTRANCE PUPIL
+DIA       2.0000
+THI       0.0000
+INFINITE CONJUGATES
+EFL       1.0000000000000000E+020
+BFL       1.0000000000000000E+020
+FFL       1.0000000000000000E+020
+FNO       0.0000
+IMG DIS   0.0000
+OAL       0.0000
+PARAXIAL IMAGE
+ HT      0.0000
+ANG       -0.0000 DEG
+ENTRANCE PUPIL
+DIA       2.0000
+THI       0.0000
+EXIT PUPIL
+DIA       2.0000
+THI       0.0000
 All constraints removed
 
 

@@ -1981,7 +1981,16 @@ subroutine calculateFirstOrderParameters(self, lData)
   self%EFL = 0.0
   self%BFL = 0.0
   self%FFL = 0.0
-  
+
+  ! No lens yet (only the image surface, e.g. zoa_test started without the
+  ! newlens template on its search path): no first-order data.  The
+  ! surface-pair indexing below would read PXTRAY(:, -1).
+  if (lData%num_surfaces < 3) then
+    self%FNUM = 0.0; self%OAL = 0.0; self%TT = 0.0
+    self%imageDistance = 0.0; self%objectDistance = 0.0
+    return
+  end if
+
   ! EFL, BFL, FFL
   I=0
   J=lData%num_surfaces-2

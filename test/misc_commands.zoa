@@ -1,5 +1,6 @@
-! ---- surface edits before any lens exists must not crash (CHG fails and
-! drops to CMD level; the closing EOS used to run anyway and index S-1) ----
+! ---- surface edits on the startup lens must not crash (before a lens was
+! always loaded at startup, CHG failed with no lens and dropped to CMD level;
+! the closing EOS ran anyway and indexed S-1) ----
 K S1 -1
 THI S1 5
 ASP S1

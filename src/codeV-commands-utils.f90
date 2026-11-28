@@ -2847,6 +2847,11 @@ contains
 
         ! current first-order data, aperture and field settings
         call curr_lens_data%update()
+        ! (no lens: only the image surface, before any lens is entered)
+        if (curr_lens_data%num_surfaces < 3) then
+            call zoa_emit("SYSDATA: no lens (enter one, or LEN NEW)", "red")
+            return
+        end if
         call curr_par_ray_trace%calculateFirstOrderParameters(curr_lens_data)
         call sysConfig%updateParameters()
 

@@ -8,7 +8,7 @@
 module zoa_headless
   implicit none
   private
-  public :: zoa_headless_init
+  public :: zoa_headless_init, ensure_startup_lens
 
   ! Tracks whether a lens-changing command has been issued since the last flush.
   ! Mirrors the GUI's replot_deferred flag, but for headless mode.
@@ -98,6 +98,19 @@ contains
     ! (which cannot use zoa_ui_callbacks directly due to a module cycle).
     call zoa_set_replot_flush_hook(headless_replot_flush)
 
+  end subroutine
+
+  ! Start with the new-lens template (LEN NEW) when startup left no lens --
+  ! only the image surface: the GUI with no current-lens autosave (a first
+  ! launch, or the Temp folder cleared), and every headless run.  Commands
+  ! that index the surfaces (THO, FIO, SPO, FLY, SYSDATA, ...) crashed on
+  ! that empty lens.  Call it once the search path is final (the test
+  ! runner's comes from the test's folder).
+  subroutine ensure_startup_lens()
+    use mod_system, only: sys_last_surf
+    if (nint(sys_last_surf()) >= 2) return
+    call PROCESSILENT('LEN NEW')
+    call refreshLensDataStruct()
   end subroutine
 
 end module zoa_headless
