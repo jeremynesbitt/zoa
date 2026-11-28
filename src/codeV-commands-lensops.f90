@@ -1384,7 +1384,7 @@ contains
     !##
     module procedure execCA
         use mod_system, only: sys_ca_mode
-        use zoa_ui_callbacks, only: notify_replot
+        use zoa_ui_callbacks, only: notify_replot, notify_refresh_sysconfig
         implicit none
         character(len=80) :: tokens(40)
         integer :: numTokens
@@ -1398,6 +1398,7 @@ contains
                 call zoa_emit("Error:  expected CA YES|NO|APE", "red"); return
             end select
             call notify_replot()
+            call notify_refresh_sysconfig()
             return
         end if
         call zoa_emit("Error:  expected CA YES|NO|APE", "red")

@@ -73,6 +73,18 @@ contains
   procedure, public, pass(self) :: updateSettings => updateRayAimSettingsUI
 
 end type
+! General: lens title (TIT), units (DIM), afocal mode (AFC)
+type, extends(zoa_settings_obj) :: ui_general_settings
+
+  type(c_ptr) :: titleEntry = c_null_ptr
+  type(c_ptr) :: unitsType = c_null_ptr
+  type(c_ptr) :: afocalCheck = c_null_ptr
+
+contains
+  procedure, public, pass(self) :: createUI => createGeneralSettingsUI
+  procedure, public, pass(self) :: updateSettings => updateGeneralSettingsUI
+
+end type
 ! Through-focus range (CODE V FFO / IFO / NFO)
 type, extends(zoa_settings_obj) :: ui_focus_settings
 
@@ -100,6 +112,7 @@ end type
   type(ui_wavelength_settings) :: uiWavelengthSettings
   type(ui_rayaim_settings) :: uiRayAimSettings
   type(ui_focus_settings) :: uiFocusSettings
+  type(ui_general_settings) :: uiGeneralSettings
 
   real(kind=real64) :: absFields(2,10)
 
@@ -117,6 +130,14 @@ end type
   integer, parameter :: ID_SYSCON_FFO = 7056
   integer, parameter :: ID_SYSCON_IFO = 7057
   integer, parameter :: ID_SYSCON_NFO = 7058
+  integer, parameter :: ID_SYSCON_TITLE = 7059
+  integer, parameter :: ID_SYSCON_UNITS = 7060
+  integer, parameter :: ID_SYSCON_AFOCAL = 7061
+  integer, parameter :: ID_SYSCON_CA = 7062
+
+  ! CA YES / NO / APE (mod_system sys_ca_mode 1 / 0 / -1)
+  integer, parameter :: CA_OPT_YES = 1, CA_OPT_NO = 2, CA_OPT_APE = 3
+  type(c_ptr) :: caType = c_null_ptr
 
   type(c_ptr) :: spinButton_ffo, spinButton_ifo, spinButton_nfo
 
@@ -186,8 +207,79 @@ contains
     call self%addSpinBox("Default Clear Aperture Margin [%]", spinButton_edgeFactor, &
     & c_funloc(callback_sys_config_settings), c_loc(TARGET_EDGE_FACTOR), ID_SYSCON_EDGE_FACTOR)
 
+    ! Whether the entered apertures block rays (CODE V CA YES|NO|APE)
+    block
+      integer, target, save :: TARGET_CA = ID_SYSCON_CA
+      type(idText) :: caOptions(3)
+      caOptions(1) = idText(CA_OPT_YES, "Yes")
+      caOptions(2) = idText(CA_OPT_NO,  "No (ignored by the ray trace)")
+      caOptions(3) = idText(CA_OPT_APE, "Entered apertures only (APE)")
+      call self%addListBoxTextID("Apertures Used (CA) ", caOptions, &
+      & c_funloc(callback_sys_config_settings), c_loc(TARGET_CA))
+      caType = self%getWidget(self%numSettings)
+      call self%setLastLabelTooltip("CA: whether the surface apertures block rays. "// &
+      & "The lens drawing always shows them.")
+    end block
 
   end subroutine
+
+  ! General: TIT / DIM / AFC.  The title is sent when Enter is pressed.
+  subroutine createGeneralSettingsUI(self)
+    use kdp_data_types, only: LENS_UNITS_MM, LENS_UNITS_CM, LENS_UNITS_INCHES
+    class(ui_general_settings) :: self
+    integer, target, save :: TARGET_TITLE = ID_SYSCON_TITLE
+    integer, target, save :: TARGET_UNITS = ID_SYSCON_UNITS
+    integer, target, save :: TARGET_AFOCAL = ID_SYSCON_AFOCAL
+    type(idText) :: unitOptions(3)
+    type(c_ptr) :: lbl
+
+    self%titleEntry = gtk_entry_new()
+    call gtk_entry_set_max_length(self%titleEntry, 70_c_int)
+    call g_signal_connect(self%titleEntry, "activate"//c_null_char, &
+    & c_funloc(callback_sys_config_settings), c_loc(TARGET_TITLE))
+    lbl = gtk_label_new("Title (TIT)"//c_null_char)
+    call self%addLabelandWidget_new(lbl, self%titleEntry, ID_SYSCON_TITLE)
+    call self%setLastLabelTooltip("The lens title.  Press Enter to apply.")
+
+    unitOptions(1) = idText(LENS_UNITS_MM, "mm")
+    unitOptions(2) = idText(LENS_UNITS_CM, "cm")
+    unitOptions(3) = idText(LENS_UNITS_INCHES, "inches")
+    call self%addListBoxTextID("Lens Units (DIM) ", unitOptions, &
+    & c_funloc(callback_sys_config_settings), c_loc(TARGET_UNITS))
+    self%unitsType = self%getWidget(self%numSettings)
+    call self%setLastLabelTooltip("DIM changes the unit label only; "// &
+    & "use Lens > Scale Lens to convert the dimensions.")
+
+    call self%addCheckBox("Afocal (AFC)", c_funloc(callback_sys_config_settings), &
+    & c_loc(TARGET_AFOCAL), ID_SYSCON_AFOCAL, initial_state=0_c_int)
+    self%afocalCheck = self%getWidget(self%numSettings)
+    call self%setLastLabelTooltip("Afocal evaluation: image-space quantities in angles.")
+  end subroutine
+
+  subroutine updateGeneralSettingsUI(self)
+    use hl_gtk_zoa
+    use mod_system, only: sys_mode, sys_units
+    class(ui_general_settings) :: self
+    integer(c_int) :: afoc
+    if (c_associated(self%titleEntry)) &
+      call gtk_editable_set_text(self%titleEntry, trim(sysConfig%lensTitle)//c_null_char)
+    if (c_associated(self%unitsType)) &
+      call hl_zoa_combo_set_selected_by_list2_id(self%unitsType, nint(sys_units()))
+    if (c_associated(self%afocalCheck)) then
+      afoc = 0_c_int
+      if (nint(sys_mode()) == 3 .or. nint(sys_mode()) == 4) afoc = 1_c_int
+      call gtk_check_button_set_active(self%afocalCheck, afoc)
+    end if
+  end subroutine
+
+  integer function caOptionNow()
+    use mod_system, only: sys_ca_mode
+    select case (sys_ca_mode)
+    case (0);  caOptionNow = CA_OPT_NO
+    case (-1); caOptionNow = CA_OPT_APE
+    case default; caOptionNow = CA_OPT_YES
+    end select
+  end function
 
   subroutine createRayAimSettingsUI(self)
     class(ui_rayaim_settings) :: self
@@ -259,6 +351,7 @@ contains
 
     !call hl_zoa_combo_set_selected_by_list2_id(self%apertureType, sysConfig%currApertureID)
     call hl_zoa_combo_set_selected_by_list2_id(self%getWidget(1), sysConfig%currApertureID)
+    if (c_associated(caType)) call hl_zoa_combo_set_selected_by_list2_id(caType, caOptionNow())
 
 
   end subroutine
@@ -293,7 +386,10 @@ contains
     call sysConfig%updateParameters()
     sysconfig_updating = .true.
 
-    ! Aperture (value + type, edge margin)
+    ! General (title, units, afocal)
+    call uiGeneralSettings%updateSettings()
+
+    ! Aperture (value + type, edge margin, CA)
     call gtk_spin_button_set_value(spinButton_yAperture, sysConfig%refApertureValue(2)*1d0)
     call gtk_spin_button_set_value(spinButton_edgeFactor, &
       & (sysConfig%defaultEdgeScaleFactor - 1d0)*100d0)
@@ -875,6 +971,10 @@ end function
     sysconfigwindow%box1 = c_null_ptr
     sysconfigwindow%notebook = c_null_ptr
     sysconfigwindow%tab_label = c_null_ptr
+    uiGeneralSettings%titleEntry = c_null_ptr
+    uiGeneralSettings%unitsType = c_null_ptr
+    uiGeneralSettings%afocalCheck = c_null_ptr
+    caType = c_null_ptr
 
 
 
@@ -963,6 +1063,7 @@ subroutine sys_config_new(parent_window)
 
   type(c_ptr)  :: table, expander, box1, nbk, basicLabel, boxAsphere
   type(c_ptr)  :: AsphLabel, expanderField, expanderWavelength, expanderRayAim, expanderFocus
+  type(c_ptr)  :: expanderGeneral
 
 
 
@@ -994,6 +1095,11 @@ subroutine sys_config_new(parent_window)
 
      call gtk_window_set_transient_for(sys_config_window, parent_window)
      call gtk_window_set_destroy_with_parent(sys_config_window, TRUE)
+
+     call uiGeneralSettings%initialize(numListColumns=1, winWidth=width, name="_General:")
+     call uiGeneralSettings%createUI()
+     expanderGeneral = uiGeneralSettings%build()
+     call uiGeneralSettings%updateSettings()
 
      call uiApertureSettings%initialize(numListColumns=1, winWidth=width, name="_Aperture:")
 
@@ -1033,6 +1139,7 @@ subroutine sys_config_new(parent_window)
     !call gtk_window_set_child(sys_config_window, expander)
     !call gtk_window_set_child(sys_config_window, expanderField)
     box1 = gtk_box_new (GTK_ORIENTATION_VERTICAL, 1_c_int)
+    call gtk_box_append(box1, expanderGeneral)
     call gtk_box_append(box1, expander)
     call gtk_box_append(box1, expanderField)
     call gtk_box_append(box1, expanderWavelength)
@@ -1106,6 +1213,58 @@ subroutine callback_sys_config_settings (widget, gdata ) bind(c)
        apValue = REAL(gtk_spin_button_get_value (spinButton_yAperture))
        call sysConfig%updateApertureSelectionByCode(int_value, apValue)
      end if
+
+  case (ID_SYSCON_TITLE)
+      ! TIT 'text': the command line splits on ';' and the title is quoted,
+      ! so neither character can be sent -- ';' becomes ',', quotes are dropped.
+      block
+        use gtk_sup, only: c_f_string_copy_alloc
+        character(len=:), allocatable :: t
+        character(len=80) :: clean
+        integer :: i, n
+        call c_f_string_copy_alloc(gtk_editable_get_text(widget), t)
+        clean = ''
+        n = 0
+        do i = 1, len_trim(t)
+          if (t(i:i) == '''') cycle
+          if (n >= len(clean)) exit
+          n = n + 1
+          clean(n:n) = t(i:i)
+          if (clean(n:n) == ';') clean(n:n) = ','
+        end do
+        call PROCESKDP("TIT '"//trim(clean)//"'")
+      end block
+
+  case (ID_SYSCON_UNITS)
+      block
+        use kdp_data_types, only: LENS_UNITS_MM, LENS_UNITS_CM, LENS_UNITS_INCHES
+        use mod_system, only: sys_units
+        int_value = hl_zoa_combo_get_selected_list2_id(widget)
+        if (int_value /= nint(sys_units())) then
+          select case (int_value)
+          case (LENS_UNITS_MM);     call PROCESKDP('DIM M')
+          case (LENS_UNITS_CM);     call PROCESKDP('DIM C')
+          case (LENS_UNITS_INCHES); call PROCESKDP('DIM I')
+          end select
+        end if
+      end block
+
+  case (ID_SYSCON_AFOCAL)
+      if (gtk_check_button_get_active(widget) /= 0_c_int) then
+        call PROCESKDP('AFC YES')
+      else
+        call PROCESKDP('AFC NO')
+      end if
+
+  case (ID_SYSCON_CA)
+      int_value = hl_zoa_combo_get_selected_list2_id(widget)
+      if (int_value /= caOptionNow()) then
+        select case (int_value)
+        case (CA_OPT_NO);  call PROCESKDP('CA NO')
+        case (CA_OPT_APE); call PROCESKDP('CA APE')
+        case default;      call PROCESKDP('CA YES')
+        end select
+      end if
 
   case (ID_SYSCON_RAYAIM)
       ! No CODE V commands exist for paraxial / real / aplanatic aiming: the
