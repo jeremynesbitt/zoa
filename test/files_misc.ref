@@ -27,3 +27,5 @@ GENERATING RAY DXF DATA...
  S -31.3800 38.5134
  PIM
  SI   0.0000                      0.00000
+SEARCHPATH REMOVE: not in the search path: /no/such/folder
+SEARCHPATH REMOVE: not in the search path: 99

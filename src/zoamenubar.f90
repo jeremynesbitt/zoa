@@ -67,6 +67,7 @@ module zoamenubar
     character(len=100), target :: repTho = "THO"
     character(len=100), target :: helpIndxCmd = "HELP INDX"
     character(len=100), target :: helpTopCmd = "HELP"
+    character(len=100), target :: pltSizeAutoCmd = "PLTSIZE AUTO"
     ! Help > Commands by Category: "HELP <category>", read from help/commands.txt
     integer, parameter :: MAX_HELP_CATS = 40
     character(len=100), target :: helpCatCmds(MAX_HELP_CATS)
@@ -324,6 +325,7 @@ contains
     menu_item_glass = g_menu_item_new ("Display Glass"//c_null_char, "win.GlassDisplay"//c_null_char)
     call g_menu_append_item (menu_lens, menu_item_glass)
 
+    call addFuncMenuItem(menu_lens, "Scale Lens... (SCA)", "ScaleLens", c_funloc(open_scale_dialog), win)
     call addCommandMenuItem(menu_lens, "Find Best Focus (BES)", "BestFocus", besCmd, win)
 
     ! Surface operations (also on the lens editor's right-click menu)
@@ -436,6 +438,10 @@ contains
     call g_menu_append_submenu(menubar, "Window"//c_null_char, menu_Window)
 
     call populateWindowMenu(win)
+    call addFuncMenuItem(menu_Window, "Plot Size... (PLTSIZE)", "PlotSize", &
+    & c_funloc(prompt_pltsize), win)
+    call addCommandMenuItem(menu_Window, "Plot Size: Follow Window (PLTSIZE AUTO)", &
+    & "PlotSizeAuto", pltSizeAutoCmd, win)
 
     call populateHelpMenu(menubar, win)
 
@@ -597,6 +603,20 @@ contains
     use zoom_manager, only: zoom_current_config
     currConfig = max(1, zoom_current_config())
   end function
+
+  subroutine prompt_pltsize(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Plot Size (PLTSIZE)", "PLTSIZE %1 %2", &
+    & [character(len=20) :: "Width (pixels)", "Height (pixels)"], [50, 50], [10000, 10000], &
+    & [800, 600], note="Fix the active plot's size; Window > Plot Size: Follow Window undoes it.")
+  end subroutine
+
+  subroutine open_scale_dialog(act, param, gdata) bind(c)
+    use ui_scale_dialog, only: scale_dialog_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call scale_dialog_open(my_window)
+  end subroutine
 
   subroutine prompt_bre(act, param, gdata) bind(c)
     use ui_command_prompt, only: command_prompt_open

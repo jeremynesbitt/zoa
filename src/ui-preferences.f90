@@ -11,7 +11,7 @@ module ui_preferences
                                getGlassCatalogDir, setMacroDir, setTempDir,    &
                                setProjectDir, setGlassCatalogDir,              &
                                doesDirectoryExist, savePreferences,            &
-                               addSearchDir, clearSearchDirs, searchDirs,      &
+                               searchDirs,                                     &
                                searchOrigin, nSearchDirs, SP_PREF
 
   implicit none
@@ -20,8 +20,9 @@ module ui_preferences
 
   ! Entry widgets — module-level so callbacks can read them
   type(c_ptr) :: entry_glass, entry_temp, entry_macros, entry_project
-  ! Search path: the saved (SearchPath=) folders, separated by ';'
-  type(c_ptr) :: entry_search
+  ! Search path: the saved (SearchPath=) folders, one row each; Add / Remove
+  ! send SEARCHPATH ADD / REMOVE at once (the command saves the preference)
+  type(c_ptr) :: list_search = c_null_ptr
   type(c_ptr) :: label_error
   ! Multithreading check box, and its state when the window opened
   type(c_ptr) :: check_threads
@@ -49,17 +50,12 @@ contains
   function apply_preferences() result(ok)
     logical :: ok
     character(len=1024) :: glass, tmp, macros, proj
-    character(len=4096) :: search
-    character(len=1024) :: dirs(32)
-    integer :: ndirs, k
     character(len=512)  :: errmsg
 
     call get_entry_text(entry_glass,   glass)
     call get_entry_text(entry_temp,    tmp)
     call get_entry_text(entry_macros,  macros)
     call get_entry_text(entry_project, proj)
-    call get_entry_text(entry_search,  search)
-    call split_search_path(search, dirs, ndirs)
 
     errmsg = ''
 
@@ -71,10 +67,6 @@ contains
         errmsg = trim(errmsg)//'  Macros'
     if (len_trim(proj)   > 0 .and. .not. doesDirectoryExist(trim(proj)))   &
         errmsg = trim(errmsg)//'  Project Dir'
-    do k = 1, ndirs
-      if (.not. doesDirectoryExist(trim(dirs(k)))) &
-          errmsg = trim(errmsg)//'  Search Path ('//trim(dirs(k))//')'
-    end do
 
     if (len_trim(errmsg) > 0) then
       call gtk_label_set_text(label_error, &
@@ -89,49 +81,11 @@ contains
     if (len_trim(tmp)    > 0) call setTempDir(trim(tmp))
     if (len_trim(macros) > 0) call setMacroDir(trim(macros))
     if (len_trim(proj)   > 0) call setProjectDir(trim(proj))
-    ! the saved search folders become exactly the ones listed
-    call clearSearchDirs(SP_PREF)
-    do k = 1, ndirs
-      call addSearchDir(trim(dirs(k)), SP_PREF)
-    end do
     call apply_threads()
     call savePreferences()
     ok = .TRUE.
   end function
 
-  ! -----------------------------------------------------------------------
-  ! The Search Path entry: folders separated by ';' (blank pieces skipped).
-  ! -----------------------------------------------------------------------
-  subroutine split_search_path(text, dirs, n)
-    character(len=*), intent(in) :: text
-    character(len=*), intent(out) :: dirs(:)
-    integer, intent(out) :: n
-    integer :: i, start
-    n = 0
-    start = 1
-    do i = 1, len_trim(text) + 1
-      if (i > len_trim(text) .or. text(min(i, len(text)):min(i, len(text))) == ';') then
-        if (i > start .and. n < size(dirs)) then
-          if (len_trim(text(start:i-1)) > 0) then
-            n = n + 1
-            dirs(n) = adjustl(text(start:i-1))
-          end if
-        end if
-        start = i + 1
-      end if
-    end do
-  end subroutine
-
-  function joined_search_path() result(text)
-    character(len=4096) :: text
-    integer :: i
-    text = ''
-    do i = 1, nSearchDirs
-      if (searchOrigin(i) /= SP_PREF) cycle
-      if (len_trim(text) > 0) text = trim(text)//'; '
-      text = trim(text)//trim(searchDirs(i))
-    end do
-  end function
 
   ! -----------------------------------------------------------------------
   ! Multithreading on/off, applied through the THREADS command like any
@@ -149,6 +103,50 @@ contains
       call PROCESKDP('THREADS 1')
     end if
     threads_on_at_open = want_on
+  end subroutine
+
+  ! -----------------------------------------------------------------------
+  ! Search folders list
+  ! -----------------------------------------------------------------------
+  subroutine fill_search_list()
+    type(c_ptr) :: row, lbl
+    integer :: i
+    if (.not. c_associated(list_search)) return
+    call gtk_list_box_remove_all(list_search)
+    do i = 1, nSearchDirs
+      if (searchOrigin(i) /= SP_PREF) cycle
+      lbl = gtk_label_new(trim(searchDirs(i))//c_null_char)
+      call gtk_label_set_xalign(lbl, 0.0_c_float)
+      call gtk_widget_set_name(lbl, trim(searchDirs(i))//c_null_char)
+      call gtk_list_box_append(list_search, lbl)
+    end do
+    row = c_null_ptr
+  end subroutine
+
+  subroutine callback_search_add(widget, gdata) bind(c)
+    use ui_dialogs, only: zoa_folder_chooser_show
+    type(c_ptr), value, intent(in) :: widget, gdata
+    character(len=1024) :: dir
+    if (.not. zoa_folder_chooser_show(dir, 'Add a Search Folder', &
+        trim(getSaveDirectory()), preferences_window)) return
+    call PROCESKDP('SEARCHPATH ADD '//trim(dir))
+    call fill_search_list()
+  end subroutine
+
+  subroutine callback_search_remove(widget, gdata) bind(c)
+    use gtk_sup, only: c_f_string_copy
+    type(c_ptr), value, intent(in) :: widget, gdata
+    type(c_ptr) :: row
+    character(len=1024) :: dir
+    row = gtk_list_box_get_selected_row(list_search)
+    if (.not. c_associated(row)) then
+      call gtk_label_set_text(label_error, 'Select a search folder to remove.'//c_null_char)
+      return
+    end if
+    call c_f_string_copy(gtk_widget_get_name(gtk_list_box_row_get_child(row)), dir)
+    call gtk_label_set_text(label_error, ''//c_null_char)
+    call PROCESKDP('SEARCHPATH REMOVE '//trim(dir))
+    call fill_search_list()
   end subroutine
 
   ! -----------------------------------------------------------------------
@@ -176,6 +174,7 @@ contains
   subroutine callback_prefs_destroy(widget, gdata) bind(c)
     type(c_ptr), value, intent(in) :: widget, gdata
     preferences_window = c_null_ptr
+    list_search = c_null_ptr
   end subroutine
 
   ! -----------------------------------------------------------------------
@@ -273,12 +272,30 @@ contains
     call gtk_label_set_xalign(lbl, 1.0_c_float)
     call gtk_grid_attach(grid, lbl, LABEL_COL, ROW_SEARCH, GRID_COL_SPAN, GRID_ROW_SPAN)
 
-    entry_search = hl_gtk_entry_new(editable=TRUE, value=trim(joined_search_path())//c_null_char)
-    call gtk_widget_set_hexpand(entry_search, TRUE)
-    call gtk_widget_set_tooltip_text(entry_search, &
-         'Extra folders searched for lenses (RES), macros and CODE V/Zemax imports, '// &
-         'after the folders above.  Separate folders with ";".  Same as the SEARCHPATH command.'//c_null_char)
-    call gtk_grid_attach(grid, entry_search, ENTRY_COL, ROW_SEARCH, GRID_COL_SPAN, GRID_ROW_SPAN)
+    block
+      type(c_ptr) :: vbox, scroller, bbox, btn_add, btn_rem
+      vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4_c_int)
+      list_search = gtk_list_box_new()
+      call gtk_list_box_set_selection_mode(list_search, GTK_SELECTION_SINGLE)
+      scroller = gtk_scrolled_window_new()
+      call gtk_scrolled_window_set_child(scroller, list_search)
+      call gtk_scrolled_window_set_min_content_height(scroller, 80_c_int)
+      call gtk_widget_set_hexpand(scroller, TRUE)
+      call gtk_widget_set_tooltip_text(scroller, &
+           'Extra folders searched for lenses (RES), macros and CODE V/Zemax imports, '// &
+           'after the folders above (the SEARCHPATH command).'//c_null_char)
+      call gtk_box_append(vbox, scroller)
+      bbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6_c_int)
+      btn_add = gtk_button_new_with_label('Add Folder...'//c_null_char)
+      btn_rem = gtk_button_new_with_label('Remove'//c_null_char)
+      call g_signal_connect(btn_add, 'clicked'//c_null_char, c_funloc(callback_search_add), c_null_ptr)
+      call g_signal_connect(btn_rem, 'clicked'//c_null_char, c_funloc(callback_search_remove), c_null_ptr)
+      call gtk_box_append(bbox, btn_add)
+      call gtk_box_append(bbox, btn_rem)
+      call gtk_box_append(vbox, bbox)
+      call gtk_grid_attach(grid, vbox, ENTRY_COL, ROW_SEARCH, GRID_COL_SPAN, GRID_ROW_SPAN)
+      call fill_search_list()
+    end block
 
     call gtk_box_append(outer_box, grid)
 

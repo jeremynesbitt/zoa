@@ -26,3 +26,10 @@ PRT osdtriplet
 ! ---- PRES AIR: crashes (array out-of-bounds in LDM10.f90 with surface 0) ----
 ! BROKEN: PRES AIR 0 6 101325 — Fortran runtime error: Index '0' of array 'glanam' below lower bound (LDM10.f90:782)
 ! PRES AIR 0 6 101325
+! ---- SEARCHPATH REMOVE by folder ----
+! A folder starting with '/' used to be read as a number (list-directed reads
+! stop at '/'), so REMOVE /a/b never matched (and n was left undefined).  Now
+! a folder that is not listed is a clean error, as is a number out of range.
+! (ADD/REMOVE themselves print the list, which holds machine paths.)
+SEARCHPATH REMOVE /no/such/folder
+SEARCHPATH REMOVE 99

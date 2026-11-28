@@ -17,10 +17,10 @@ module ui_dialogs
 
     ! State of the one dialog open at a time, filled by file_dialog_done.
     type(c_ptr), save :: dlg_loop = c_null_ptr
-    logical, save :: dlg_save = .false., dlg_ok = .false.
+    logical, save :: dlg_save = .false., dlg_ok = .false., dlg_folder = .false.
     character(len=1024), save :: dlg_path = '', dlg_dir = ''
 
-    private :: dlg_loop, dlg_save, dlg_ok, dlg_path, dlg_dir
+    private :: dlg_loop, dlg_save, dlg_ok, dlg_path, dlg_dir, dlg_folder
 
     contains
 
@@ -105,18 +105,57 @@ module ui_dialogs
         cdir = dlg_dir
     end function
 
+    ! Choose a folder (GtkFileDialog select_folder); waits like
+    ! zoa_file_chooser_show.  dir is the chosen folder.
+    logical function zoa_folder_chooser_show(dir, title, initialDir, parent) result(ok)
+        use iso_c_binding
+        use gtk, only: gtk_file_dialog_new, gtk_file_dialog_set_title, &
+                       gtk_file_dialog_set_modal, gtk_file_dialog_set_initial_folder, &
+                       gtk_file_dialog_select_folder, TRUE, FALSE
+        use g, only: g_main_loop_new, g_main_loop_run, g_main_loop_unref, &
+                     g_file_new_for_path, g_object_unref
+        character(len=*), intent(out) :: dir
+        character(len=*), intent(in) :: title, initialDir
+        type(c_ptr), intent(in) :: parent
+        type(c_ptr) :: dialog, folder
+
+        dialog = gtk_file_dialog_new()
+        call gtk_file_dialog_set_title(dialog, trim(title)//c_null_char)
+        call gtk_file_dialog_set_modal(dialog, TRUE)
+        if (len_trim(initialDir) > 0) then
+            folder = g_file_new_for_path(trim(initialDir)//c_null_char)
+            call gtk_file_dialog_set_initial_folder(dialog, folder)
+            call g_object_unref(folder)
+        end if
+        dlg_folder = .true.
+        dlg_ok = .false.; dlg_path = ''; dlg_dir = ''
+        dlg_loop = g_main_loop_new(c_null_ptr, FALSE)
+        call gtk_file_dialog_select_folder(dialog, parent, c_null_ptr, &
+                                           c_funloc(file_dialog_done), c_null_ptr)
+        call g_main_loop_run(dlg_loop)
+        call g_main_loop_unref(dlg_loop)
+        dlg_loop = c_null_ptr
+        dlg_folder = .false.
+        call g_object_unref(dialog)
+        ok = dlg_ok
+        dir = dlg_path
+    end function
+
     ! GAsyncReadyCallback of the open/save: the chosen file (none when the
     ! user cancels), then end the wait in zoa_file_chooser_show.
     subroutine file_dialog_done(source, result, user_data) bind(c)
         use iso_c_binding
-        use gtk, only: gtk_file_dialog_open_finish, gtk_file_dialog_save_finish
+        use gtk, only: gtk_file_dialog_open_finish, gtk_file_dialog_save_finish, &
+                       gtk_file_dialog_select_folder_finish
         use g, only: g_main_loop_quit, g_file_get_path, g_file_get_parent, &
                      g_object_unref, g_free
         use gtk_sup, only: convert_c_string
         type(c_ptr), value :: source, result, user_data
         type(c_ptr) :: gfile, parentDir, cpath
 
-        if (dlg_save) then
+        if (dlg_folder) then
+            gfile = gtk_file_dialog_select_folder_finish(source, result, c_null_ptr)
+        else if (dlg_save) then
             gfile = gtk_file_dialog_save_finish(source, result, c_null_ptr)
         else
             gfile = gtk_file_dialog_open_finish(source, result, c_null_ptr)

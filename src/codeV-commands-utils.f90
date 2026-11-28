@@ -2744,7 +2744,12 @@ contains
             end if
             if (.not. HEADLESS_MODE) call savePreferences()
         case ('REMOVE')
-            read(rest, *, iostat=ios) n
+            ! a number, else a folder (not a list-directed read alone: a '/'
+            ! ends the record there, so "/a/b" read "successfully" as n
+            ! unchanged and an absolute folder was never found)
+            ios = 1
+            if (verify(trim(rest), '0123456789') == 0 .and. len_trim(rest) > 0) &
+                read(rest, *, iostat=ios) n
             if (ios /= 0) n = searchDirIndex(trim(rest))
             call removeSearchDir(n, ok)
             if (.not. ok) then
