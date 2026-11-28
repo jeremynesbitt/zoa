@@ -46,7 +46,30 @@ module zoamenubar
 ! interface zoamenubar
 !     module procedure :: zoamenubar_constructor
 ! end interface zoamenubar
-    character(len=100), target :: newLensCmd = "LEN NEW" 
+    character(len=100), target :: newLensCmd = "LEN NEW"
+    character(len=100), target :: resAutoCmd = "RESAUTO"
+    character(len=100), target :: seidelTableCmd = "SEIDEL; GO"
+    character(len=100), target :: sinRayTraCmd = "SINRAYTRA; GO"
+    character(len=100), target :: traCmd = "TRA; GO"
+    character(len=100), target :: zrnCmd = "ZRN WAV"
+    character(len=100), target :: besCmd = "BES"
+    character(len=100), target :: zliCmd = "ZLI"
+    character(len=100), target :: frzCmd = "FRZ"
+    character(len=100), target :: vliCmd = "VLI"
+    character(len=100), target :: repSysdata = "SYSDATA"
+    character(len=100), target :: repSur = "SUR SA"
+    character(len=100), target :: repInd = "IND"
+    character(len=100), target :: repApe = "APE"
+    character(len=100), target :: repEth = "ETH"
+    character(len=100), target :: repGsc = "GSC"
+    character(len=100), target :: repSol = "SOL"
+    character(len=100), target :: repPkl = "PKL"
+    character(len=100), target :: repTho = "THO"
+    character(len=100), target :: helpIndxCmd = "HELP INDX"
+    character(len=100), target :: helpTopCmd = "HELP"
+    ! Help > Commands by Category: "HELP <category>", read from help/commands.txt
+    integer, parameter :: MAX_HELP_CATS = 40
+    character(len=100), target :: helpCatCmds(MAX_HELP_CATS)
     type(c_ptr) :: menu_Window
 
 
@@ -171,6 +194,8 @@ contains
     call addCommandMenuItem(menu, "New Lens", &
     & "NewLens", newLensCmd, win)    
     call addFuncMenuItem(menu, "Open .zoa File", "OpenZoa", c_funloc(open_zoa), win)
+    call addCommandMenuItem(menu, "Restore Autosave (RESAUTO)", &
+    & "RestoreAutosave", resAutoCmd, win)
     call addFuncMenuItem(menu, "Save .zoa File", "SaveZoa", c_funloc(save_zoa), win)
     call addFuncMenuItem(menu, "Export Current Plot to PNG", "ExportPlotPng", &
     & c_funloc(export_plot_png), win)
@@ -263,6 +288,9 @@ contains
     call addCommandMenuItem(menu_imagEval, "Footprint (FOO)", &
     & "PltFOO", pltFOO, win)
 
+    call addCommandMenuItem(menu_imagEval, "Transmission (TRA)", &
+    & "AnaTRA", traCmd, win)
+
     ! Lens Menu
     call g_menu_append_submenu (menubar, "Lens"//c_null_char, menu_lens)
 
@@ -296,10 +324,37 @@ contains
     menu_item_glass = g_menu_item_new ("Display Glass"//c_null_char, "win.GlassDisplay"//c_null_char)
     call g_menu_append_item (menu_lens, menu_item_glass)
 
+    call addCommandMenuItem(menu_lens, "Find Best Focus (BES)", "BestFocus", besCmd, win)
+
+    ! Surface operations (also on the lens editor's right-click menu)
+    block
+      type(c_ptr) :: menu_surfops
+      menu_surfops = g_menu_new()
+      call addFuncMenuItem(menu_surfops, "Break Cemented Surface... (BRE)", "SurfBRE", &
+      & c_funloc(prompt_bre), win)
+      call addFuncMenuItem(menu_surfops, "Copy Surfaces... (COP)", "SurfCOP", &
+      & c_funloc(prompt_cop), win)
+      call addFuncMenuItem(menu_surfops, "Flip Surfaces... (FLY)", "SurfFLY", &
+      & c_funloc(prompt_fly), win)
+      call g_menu_append_submenu(menu_lens, "Surface Operations"//c_null_char, menu_surfops)
+    end block
+
+    ! Zoom / multi-configuration
+    block
+      type(c_ptr) :: menu_config
+      menu_config = g_menu_new()
+      call addFuncMenuItem(menu_config, "Switch Configuration... (POS)", "ConfigPOS", &
+      & c_funloc(prompt_pos), win)
+      call addFuncMenuItem(menu_config, "Keep One Configuration... (DEZ)", "ConfigDEZ", &
+      & c_funloc(prompt_dez), win)
+      call addCommandMenuItem(menu_config, "List Configurations (ZLI)", "ConfigZLI", zliCmd, win)
+      call g_menu_append_submenu(menu_lens, "Configurations"//c_null_char, menu_config)
+    end block
+
 
     menu_paraxial = g_menu_new()
 
-    call g_menu_append_submenu (menubar, "Paxaxial"//c_null_char, menu_paraxial)
+    call g_menu_append_submenu (menubar, "Paraxial"//c_null_char, menu_paraxial)
     act_firstorder = g_simple_action_new("ParaFirstOrder"//c_null_char, c_null_ptr)
     call g_action_map_add_action (win, act_firstorder)
 
@@ -311,8 +366,12 @@ contains
     call addCommandMenuItem(menu_paraxial, "Paraxial Ray Trace", &
     & "FIO", fioCmd, win)    
 
-    call addCommandMenuItem(menu_paraxial, "Seidel Aberrations", &
+    call addCommandMenuItem(menu_paraxial, "Seidel Aberrations Plot", &
     & "Seidel", seidelCmd, win)
+    call addCommandMenuItem(menu_paraxial, "Seidel Coefficients Table (SEIDEL)", &
+    & "SeidelTable", seidelTableCmd, win)
+    call addCommandMenuItem(menu_paraxial, "Single Ray Trace (SINRAYTRA)", &
+    & "SingleRayTrace", sinRayTraCmd, win)
 
     call g_menu_append_submenu (menubar, "Wavefront Analysis"//c_null_char, menu_wavefront)
 
@@ -323,7 +382,10 @@ contains
     & "OPDPlot", opdPltCmd, win)
 
     call addCommandMenuItem(menu_wavefront, "Transverse Aberration Ray Fans", &
-    & "FANPlot", fanCmd, win)    
+    & "FANPlot", fanCmd, win)
+
+    call addCommandMenuItem(menu_wavefront, "Zernike Coefficients (ZRN)", &
+    & "ZernikeTable", zrnCmd, win)
 
     ! Diffraction Plots
     call g_menu_append_submenu (menubar, "Diffraction Analysis"//c_null_char, menu_diff)    
@@ -347,10 +409,35 @@ contains
     call g_menu_append_submenu (menubar, "Optimization"//c_null_char, menu_optimization)
     call addCommandMenuItem(menu_optimization, "Optimization UI", &
     & "OptimizationUI", autuiCmd, win)
+    call addFuncMenuItem(menu_optimization, "Vary Surfaces... (VAR)", "OptVAR", &
+    & c_funloc(prompt_var), win)
+    call addCommandMenuItem(menu_optimization, "Freeze All Variables (FRZ)", &
+    & "OptFRZ", frzCmd, win)
+    call addCommandMenuItem(menu_optimization, "List Variables (VLI)", &
+    & "OptVLI", vliCmd, win)
+
+    ! Reports: the listing commands, output to the terminal
+    block
+      type(c_ptr) :: menu_reports
+      menu_reports = g_menu_new()
+      call g_menu_append_submenu(menubar, "Reports"//c_null_char, menu_reports)
+      call addCommandMenuItem(menu_reports, "System Data (SYSDATA)", "RepSYSDATA", repSysdata, win)
+      call addCommandMenuItem(menu_reports, "Surface Data (SUR)", "RepSUR", repSur, win)
+      call addCommandMenuItem(menu_reports, "Refractive Indices (IND)", "RepIND", repInd, win)
+      call addCommandMenuItem(menu_reports, "Apertures (APE)", "RepAPE", repApe, win)
+      call addCommandMenuItem(menu_reports, "Edge Thickness (ETH)", "RepETH", repEth, win)
+      call addCommandMenuItem(menu_reports, "Global Coordinates (GSC)", "RepGSC", repGsc, win)
+      call addCommandMenuItem(menu_reports, "Solves (SOL)", "RepSOL", repSol, win)
+      call addCommandMenuItem(menu_reports, "Pickups (PKL)", "RepPKL", repPkl, win)
+      call addCommandMenuItem(menu_reports, "Variables (VLI)", "RepVLI", vliCmd, win)
+      call addCommandMenuItem(menu_reports, "Third-Order Aberrations (THO)", "RepTHO", repTho, win)
+    end block
 
     call g_menu_append_submenu(menubar, "Window"//c_null_char, menu_Window)
 
     call populateWindowMenu(win)
+
+    call populateHelpMenu(menubar, win)
 
 
     section1 = g_menu_new ()
@@ -441,6 +528,124 @@ contains
 
 
 
+  end subroutine
+
+  ! Help: the command reference, and each category's commands (the category
+  ! names come from help/commands.txt, in alphabetical order as HELP lists them)
+  subroutine populateHelpMenu(menubar, win)
+    use zoa_file_handler, only: findHelpDataFile
+    use type_utils, only: int2str
+    type(c_ptr), intent(in) :: menubar, win
+    type(c_ptr) :: menu_help, menu_cats
+    character(len=1024) :: path
+    character(len=300) :: line
+    character(len=60) :: cats(MAX_HELP_CATS), tc
+    integer :: u, ios, n, i, j
+
+    menu_help = g_menu_new()
+    call g_menu_append_submenu(menubar, "Help"//c_null_char, menu_help)
+    call addCommandMenuItem(menu_help, "Command Reference (HELP INDX)", "HelpIndx", helpIndxCmd, win)
+    call addCommandMenuItem(menu_help, "Help Topics (HELP)", "HelpTop", helpTopCmd, win)
+
+    n = 0
+    path = findHelpDataFile()
+    if (len_trim(path) == 0) return
+    open(newunit=u, file=trim(path), status='old', action='read', iostat=ios)
+    if (ios /= 0) return
+    do
+      read(u, '(A)', iostat=ios) line
+      if (ios /= 0) exit
+      if (line(1:5) /= '#CAT ') cycle
+      tc = adjustl(line(6:))
+      if (len_trim(tc) == 0) cycle
+      if (any(cats(1:n) == tc)) cycle
+      if (n >= MAX_HELP_CATS) cycle
+      n = n + 1
+      cats(n) = tc
+    end do
+    close(u)
+    do i = 1, n - 1
+      do j = i + 1, n
+        if (cats(j) < cats(i)) then
+          tc = cats(i); cats(i) = cats(j); cats(j) = tc
+        end if
+      end do
+    end do
+
+    menu_cats = g_menu_new()
+    do i = 1, n
+      helpCatCmds(i) = 'HELP '//trim(cats(i))
+      call addCommandMenuItem(menu_cats, trim(cats(i)), "HelpCat"//trim(int2str(i)), &
+      & helpCatCmds(i), win)
+    end do
+    if (n > 0) call g_menu_append_submenu(menu_help, "Commands by Category"//c_null_char, menu_cats)
+  end subroutine
+
+  ! ---- menu items that ask for surface numbers / a configuration ----
+
+  integer function lastSurf()
+    use mod_system, only: sys_last_surf
+    lastSurf = max(1, nint(sys_last_surf()))
+  end function
+
+  integer function numConfigs()
+    use zoom_manager, only: zoom_num_configs
+    numConfigs = max(1, zoom_num_configs())
+  end function
+
+  integer function currConfig()
+    use zoom_manager, only: zoom_current_config
+    currConfig = max(1, zoom_current_config())
+  end function
+
+  subroutine prompt_bre(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Break Cemented Surface (BRE)", "BRE S%1", &
+    & [character(len=20) :: "Surface"], [1], [lastSurf()-1], [1], &
+    & note="Insert an air-spaced copy of the cemented surface ahead of it.")
+  end subroutine
+
+  subroutine prompt_cop(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Copy Surfaces (COP)", "COP S%1..%2 S%3", &
+    & [character(len=20) :: "First surface", "Last surface", "Insert ahead of"], &
+    & [1, 1, 1], [lastSurf()-1, lastSurf()-1, lastSurf()], [1, 2, lastSurf()], &
+    & note="Copy surfaces and insert the copies ahead of a surface.")
+  end subroutine
+
+  subroutine prompt_fly(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Flip Surfaces (FLY)", "FLY S%1..%2", &
+    & [character(len=20) :: "First surface", "Last surface"], &
+    & [1, 1], [lastSurf()-1, lastSurf()-1], [1, 2], &
+    & note="Reverse the order of a range of surfaces.")
+  end subroutine
+
+  subroutine prompt_var(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Vary Surfaces (VAR)", "VAR S%1..%2", &
+    & [character(len=20) :: "First surface", "Last surface"], &
+    & [1, 1], [lastSurf(), lastSurf()], [1, lastSurf()-1], &
+    & note="Make every free curvature, thickness and aspheric term of the surfaces a variable.")
+  end subroutine
+
+  subroutine prompt_pos(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Switch Configuration (POS)", "POS %1", &
+    & [character(len=20) :: "Configuration"], [1], [numConfigs()], [currConfig()])
+  end subroutine
+
+  subroutine prompt_dez(act, param, gdata) bind(c)
+    use ui_command_prompt, only: command_prompt_open
+    type(c_ptr), value, intent(in) :: act, param, gdata
+    call command_prompt_open(my_window, "Keep One Configuration (DEZ)", "DEZ %1", &
+    & [character(len=20) :: "Configuration"], [1], [numConfigs()], [currConfig()], &
+    & note="Keep this configuration as the lens and remove the zoom data.")
   end subroutine
 
   subroutine paraxfirstorder_activated(act, avalue, data) bind(c)

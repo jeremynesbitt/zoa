@@ -192,8 +192,8 @@ Most original KDP commands still work — see the original manual.
 
 | Parameter | Description |
 | --------- | ----------- |
-| CX | Print chief-ray X data. |
-| CY | Print chief-ray Y data. |
+| CX Sk Fj Wn [px py] | The X direction cosine (L) after surface Sk of the ray of field j and wavelength n at relative pupil (px, py), default the chief ray; for expressions, e.g. EVA (CX S7 F3 W1). |
+| CY Sk Fj Wn [px py] | The Y direction cosine (M) after surface Sk of the ray of field j and wavelength n at relative pupil (px, py), default the chief ray; for expressions, e.g. EVA (CY S7 F3 W1). |
 | EVA name [qualifiers] | Evaluate a merit operand (with its Sk/Si..j/Wm/Fk/Ri/Zn qualifiers, as in AUT) and print its value. |
 | FAB; [SUR Y] [IND Y] [SPA Y] [SAG [Sk] [max incr ref delta min]] [BES Y] [FRI Y] [SLO Y]; GO | Fabrication data: element (or surface) listing, index and spacer tables, aspheric sag tables (CODE V FAB). |
 | FIO | Print the results of the first-order (paraxial) ray trace. |

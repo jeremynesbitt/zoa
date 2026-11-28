@@ -104,6 +104,7 @@ srcs += files(
   'expr-eval.f90',
   'zoa-macro-ui.f90',
   'zoa-glass-ui.f90',
+  'ui-command-prompt.f90',
   'zoamenubar.f90',
   'zoa-status-bar.f90',
   'zoa-tab.f90',

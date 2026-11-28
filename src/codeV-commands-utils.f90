@@ -534,14 +534,18 @@ contains
     end procedure printFile
 
     !## cmd:      CX
-    !## syntax:   CX
+    !## syntax:   CX Sk Fj Wn [px py]
     !## category: Analysis
-    !## desc:     Print chief-ray X data.
+    !## desc:     The X direction cosine (L) after surface Sk of the ray of field j and
+    !##           wavelength n at relative pupil (px, py), default the chief ray;
+    !##           for expressions, e.g. EVA (CX S7 F3 W1).
     !##
     !## cmd:      CY
-    !## syntax:   CY
+    !## syntax:   CY Sk Fj Wn [px py]
     !## category: Analysis
-    !## desc:     Print chief-ray Y data.
+    !## desc:     The Y direction cosine (M) after surface Sk of the ray of field j and
+    !##           wavelength n at relative pupil (px, py), default the chief ray;
+    !##           for expressions, e.g. EVA (CY S7 F3 W1).
     !##
     module procedure getRayData
         use DATLEN, only: RAYRAY
