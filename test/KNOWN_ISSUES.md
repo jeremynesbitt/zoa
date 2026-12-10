@@ -1134,3 +1134,23 @@ left out and such a lens scored 0), but the error function is flat there, so
 the solver stops with "Required accuracy".  Wanted: a step limit / backtrack
 when the ray trace fails, or a penalty that grows with the distance into the
 failure region.
+
+## Export/import file names: case and length (2026-12-10)
+
+Found while fixing the over-80-character tokenizer crash (stringmod `split`
+now truncates instead of overrunning; file-path commands use 1024-char
+tokens).  Two follow-ups were deferred:
+
+- **ZOA2CV / ZOA2ZMX write upper-case file names.**  `ZOA2CV ziptrip.seq`
+  saves `ZIPTRIP.SEQ`, while `SAV`/`RES` keep the typed case (via
+  `rawCommandWord`).  The export handlers use the case-folded token because
+  `CV2PRG` / `ZMX2PRG` read their name from the legacy `WS` global, which is
+  upper-cased -- switching only the exports would break the round trip on
+  case-sensitive filesystems (Linux).  Fix both together: move CV2PRG and
+  ZMX2PRG to self-tokenized `zoaCmds` handlers taking the original-case name,
+  then make the exports use `rawCommandWord`.  Refs that print
+  "Saved CODE V/Zemax file NAME" will change (export_roundtrip, focus_range,
+  aperture_fno, aperture_types, glass_catalog).
+- **CV2PRG / ZMX2PRG file names are limited to 80 characters**
+  (`CVFILENAME*80`, `ZMXFILENAME*80`, `KDPFILENAME*80`).  A longer path is
+  truncated and reported as not found.  Widen to 1024 as part of the move above.

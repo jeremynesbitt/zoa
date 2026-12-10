@@ -81,3 +81,14 @@ THI       6.7224
 EXIT PUPIL
 DIA       9.7476
 THI       -10.2334
+File name to save is a_lens_file_name_that_is_deliberately_longer_than_eighty_characters_to_exercise_the_tokenizer.zoa
+All constraints removed
+
+
+All constraints removed
+
+
+
+
+7.77700
+Error!  Expect two inputs, eg PRT file or PRT zoa_macro:file

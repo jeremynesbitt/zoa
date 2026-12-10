@@ -8,3 +8,11 @@ ZOA2ZMX ziptrip.zmx
 ZMX2PRG ziptrip.zmx
 SUR SA
 FIR
+! A file name longer than the 80-char command token used to crash the tokenizer.
+THI S2 7.777
+SAV a_lens_file_name_that_is_deliberately_longer_than_eighty_characters_to_exercise_the_tokenizer.zoa
+LEN NEW
+RES a_lens_file_name_that_is_deliberately_longer_than_eighty_characters_to_exercise_the_tokenizer.zoa
+EVA (THI S2)
+! More words than the 40-token buffer holds is an ordinary error, not a crash.
+PRT a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i j k l m n o p q r s t u v w x y z

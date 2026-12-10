@@ -521,9 +521,9 @@ contains
         use command_utils, only: isInputNumber
         implicit none
 
-        character(len=80) :: tokens(40)
+        character(len=1024) :: tokens(40)
         integer :: numTokens, locStr, locDot
-        character(len=256) :: fileName
+        character(len=1024) :: fileName
 
         call parse(trim(iptStr), ' ', tokens, numTokens)
         if (numTokens == 2) then
@@ -593,7 +593,7 @@ contains
         use zoa_ui_callbacks, only: query_save_file
         use GLOBALS, only: HEADLESS_MODE
         implicit none
-        character(len=80) :: tokens(40)
+        character(len=1024) :: tokens(40)
         character(len=1024) :: fname, dir, dest
         character(len=120) :: header
         integer :: numTokens

@@ -1817,8 +1817,8 @@ module codeV_commands
     function rawCommandWord(i, folded) result(w)
         integer, intent(in) :: i
         character(len=*), intent(in) :: folded
-        character(len=256) :: w
-        character(len=256) :: rt(40)
+        character(len=1024) :: w
+        character(len=1024) :: rt(40)
         integer :: n
         w = folded
         call parse(trim(currentCommandRaw), ' ', rt, n)

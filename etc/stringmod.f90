@@ -71,6 +71,7 @@ k=0
 
 do
    if(len_trim(str) == 0) exit
+   if(nargs == na) exit          ! args is full: drop the rest, don't overrun
    nargs=nargs+1
    call split(str,delims,args(nargs))
    call removebksl(args(nargs))
@@ -702,20 +703,20 @@ do i=1,lenstr
    ch=str(i:i)
    if(ibsl == 1) then          ! backslash active
       k=k+1
-      before(k:k)=ch
+      if(k <= len(before)) before(k:k)=ch   ! too-long token: truncate, never overrun
       ibsl=0
       cycle
    end if
    if(ch == '\') then          ! backslash with backslash inactive
       k=k+1
-      before(k:k)=ch
+      if(k <= len(before)) before(k:k)=ch   ! too-long token: truncate, never overrun
       ibsl=1
       cycle
    end if
    ipos=index(delims,ch)         
    if(ipos == 0) then          ! character is not a delimiter
       k=k+1
-      before(k:k)=ch
+      if(k <= len(before)) before(k:k)=ch   ! too-long token: truncate, never overrun
       cycle
    end if
    if(ch /= ' ') then          ! character is a delimiter that is not a space

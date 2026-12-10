@@ -288,7 +288,9 @@ module zoa_file_handler
           fID = 1111
           if (present(fullPathOut)) fullPathOut = ''
           ! This is to be stored in the savresDir
-          if (present(dirName)) then
+          if (fName(1:1) == '/' .or. fName(1:1) == '\' .or. fName(2:2) == ':') then
+            fullPath = fName     ! an absolute path is used as given (as findDataFile does)
+          else if (present(dirName)) then
             if (dirName(len_trim(dirName):len_trim(dirName)) == getFileSep()) then
               fullPath = trim(dirName)//trim(fName)
             else

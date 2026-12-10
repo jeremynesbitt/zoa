@@ -54,9 +54,9 @@ contains
     module procedure execRestore
         implicit none
 
-        character(len=160) :: tokens(40)
+        character(len=1024) :: tokens(40)
         integer :: numTokens, locStr, locDot
-        character(len=256) :: fileName
+        character(len=1024) :: fileName
 
         call parse(trim(iptStr), ' ', tokens, numTokens)
 
@@ -81,9 +81,9 @@ contains
         use zoa_output, only: zoa_emit
 
         character(len=1024) :: dirName
-        character(len=80) :: tokens(40)
+        character(len=1024) :: tokens(40)
         integer :: numTokens, fID
-        character(len=500) :: fileName
+        character(len=1024) :: fileName
         character(len=500) :: cdir
         logical :: fileSelected
         integer :: locDot
@@ -148,9 +148,9 @@ contains
          use type_utils, only: compactReal
         use iso_fortran_env, only: real64
 
-        character(len=256) :: fName
+        character(len=1024) :: fName
         character(len=1024) :: dirName
-        character(len=80) :: tokens(40)
+        character(len=1024) :: tokens(40)
         integer :: numTokens, locDot, fID
         integer :: k, lastSurf, stopSurf, ii
         real(real64) :: curv, thi, conic
@@ -301,8 +301,8 @@ contains
         use zoa_file_handler, only: getTempDirectory, getCurrentLensFileName
         implicit none
 
-        character(len=256) :: fName
-        character(len=80) :: tokens(40)
+        character(len=1024) :: fName
+        character(len=1024) :: tokens(40)
         integer :: numTokens, locDot
 
         call parse(trim(iptStr), ' ', tokens, numTokens)
@@ -390,8 +390,8 @@ contains
         use mod_lens_data_manager, only: ldm
         implicit none
 
-        character(len=256) :: fName
-        character(len=80) :: tokens(40)
+        character(len=1024) :: fName
+        character(len=1024) :: tokens(40)
         integer :: numTokens, locDot, fID
 
         call parse(trim(iptStr), ' ', tokens, numTokens)
