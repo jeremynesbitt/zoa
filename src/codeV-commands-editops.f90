@@ -357,6 +357,11 @@ contains
     !## category: Optimization
     !## desc:     Angle of incidence (deg) of reference ray Ri (default R1) of field k (default F1) at Sk. AOR: angle of refraction.
     !##
+    !## cmd:      OPD
+    !## syntax:   OPD [Ri|Ei] [Fk] [Wm] = v | OPD [Ri|Ei] [Fk] [Wm] v [w]
+    !## category: Optimization
+    !## desc:     Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.
+    !##
     !## cmd:      MXA
     !## syntax:   MXA = v | MXA v [w]
     !## category: Optimization
@@ -411,19 +416,19 @@ contains
                     return
                 end if
                 call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
                 call addConstraint(trim(tokens(1)), str2real8(tokens(5)), trim(tokens(4)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
             else if (numTokens == 3 .AND. .not. isInputNumber(trim(tokens(2)))) then
                 ! Constraint form: NAME <op> value
                 if ((trim(tokens(2)) == '=' .OR. trim(tokens(2)) == '>' .OR. trim(tokens(2)) == '<') &
                 &   .AND. isInputNumber(trim(tokens(3)))) then
                     if (cmd_loop == CON_UPDATE_LOOP) then
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), idxConUpdate, &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
                     else
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
                     end if
                 else
                     call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -435,10 +440,10 @@ contains
                 if (cmd_loop == CON_UPDATE_LOOP) then
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), &
                     &                  weight=w, idxToUpdate=idxConUpdate, iS=q%iS, iW=q%iW, iZ=q%iZ, &
-                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
                 else
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), weight=w, &
-                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, mec=q%mec)
+                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
                 end if
             else
                 call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -462,7 +467,8 @@ contains
     ! ok = .false. after an error.
     subroutine takeMeritQualifiers(tokens, numTokens, q, ok)
         use command_utils, only : isInputNumber
-        use optim_types, only: merit_entry, meritQualLayout, meritQualRequired, MERIT_NPAR
+        use optim_types, only: merit_entry, meritQualLayout, meritQualRequired, MERIT_NPAR, &
+        &                      MAX_ENT, optim
         use mod_lens_data_manager, only: ldm
         use global_widgets, only: sysConfig
         use zoom_manager, only: zoom_num_configs, zoom_current_config
@@ -476,6 +482,7 @@ contains
         logical :: seenS
 
         q%iS = -1; q%iS2 = -1; q%iW = 0; q%iW2 = 0; q%iZ = 0; q%iF = 0; q%iR = 0
+        q%iE = 0
         q%mec = .false.
         ok = .true.
         lay = meritQualLayout(trim(tokens(1)))
@@ -511,7 +518,7 @@ contains
                 cycle
             end if
             if (len_trim(t) < 2) exit
-            if (index('SWZFR', t(1:1)) == 0) exit
+            if (index('SWZFRE', t(1:1)) == 0) exit
             if (.not. (isInputNumber(trim(t(2:))) .or. trim(t) == 'SI' .or. trim(t) == 'SO' &
             &          .or. ((t(1:1) == 'S' .or. t(1:1) == 'W') .and. index(t, '..') > 0))) exit
 
@@ -583,7 +590,7 @@ contains
                 ! R6..R9 (user rays, RAY Rk Fj x y) only for the ray-data
                 ! operands; the others use the stored R1..R5
                 select case (trim(tokens(1)))
-                case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN')
+                case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN', 'OPD')
                     if (v < 1 .or. v > 9) then
                         call zoa_emit("Error:  ray "//trim(t)//" is not a reference ray (R1..R9)", "red")
                         ok = .false.; return
@@ -594,7 +601,28 @@ contains
                         ok = .false.; return
                     end if
                 end select
+                if (q%iE > 0) then
+                    call zoa_emit("Error:  "//trim(tokens(1))//": give a ray Ri or a pupil point Ei, not both", "red")
+                    ok = .false.; return
+                end if
                 q%iR = v
+            case ('E')
+                ! a pupil point (ENT Ei x y)
+                v = str2int(trim(t(2:)))
+                if (v < 1 .or. v > MAX_ENT) then
+                    call zoa_emit("Error:  pupil point "//trim(t)//" is out of range (E1..E"// &
+                    &  trim(int2str(MAX_ENT))//")", "red")
+                    ok = .false.; return
+                end if
+                if (.not. optim%entDefined(v)) then
+                    call zoa_emit("Error:  pupil point "//trim(t)//" is not defined (ENT "//trim(t)//" x y)", "red")
+                    ok = .false.; return
+                end if
+                if (q%iR > 0) then
+                    call zoa_emit("Error:  "//trim(tokens(1))//": give a ray Ri or a pupil point Ei, not both", "red")
+                    ok = .false.; return
+                end if
+                q%iE = v
             case ('Z')
                 v = str2int(trim(t(2:)))
                 if (v < 1 .or. v > max(1, zoom_num_configs())) then
@@ -1798,7 +1826,7 @@ contains
         case ('WTA')
             if (num) then
                 if (v >= 0.0_real64 .and. v <= 1.0_real64) then
-                    optim%cdvWta = v; return
+                    optim%cdvWta = v; optim%cdvWtaSet = .true.; return
                 end if
             end if
             call zoa_emit("Error:  AUT: expected WTA w, 0 <= w <= 1", "red")
@@ -1833,6 +1861,17 @@ contains
                     optim%cdvPattern = CDV_SAG
                 end if
             end block
+        case ('WFR')
+            if (numTokens == 1) then
+                optim%cdvWfr = .true.; return
+            end if
+            if (numTokens == 2) then
+                select case (trim(tokens(2)))
+                case ('Y', 'YES'); optim%cdvWfr = .true.;  return
+                case ('N', 'NO');  optim%cdvWfr = .false.; return
+                end select
+            end if
+            call zoa_emit("Error:  AUT: expected WFR Y|N", "red")
         case ('DMD')
             if (numTokens == 2) then
                 if (trim(tokens(2)) == 'N' .or. trim(tokens(2)) == 'NO') return
@@ -1921,6 +1960,382 @@ contains
         optim%userRayPupil(:, r, f) = v
         optim%userRayDefined(r, f) = .true.
     end procedure defineUserRay
+
+    !## cmd:      ENT
+    !## syntax:   ENT [Ei] [VIG] x y | ENT [Ei..j] LIS
+    !## category: Optimization
+    !## desc:     AUT: define pupil point Ei (E1..E1000; without Ei the next free one) at
+    !##           relative pupil x, y -- fractions of the pupil radius, or with VIG of the
+    !##           vignetted pupil (VUY VLY VUX VLX).  OPD Ei Fk Wm and ABR ... Ei..j OPD
+    !##           use it.  ENT LIS lists the points.
+    !##
+    module procedure definePupilPoint
+        use command_utils, only: isInputNumber
+        use optim_types, only: optim, MAX_ENT
+        character(len=80) :: tokens(40)
+        integer :: numTokens, k, e, e2, nNum
+        real(real64) :: v(2)
+        logical :: vig, lis
+
+        call parse(trim(iptStr), ' ', tokens, numTokens)
+        e = 0; e2 = 0; nNum = 0; vig = .false.; lis = .false.
+        do k = 2, numTokens
+            if (trim(tokens(k)) == 'VIG') then
+                vig = .true.
+            else if (trim(tokens(k)) == 'LIS') then
+                lis = .true.
+            else if (tokens(k)(1:1) == 'E' .and. len_trim(tokens(k)) > 1) then
+                if (.not. parseIndexRange(trim(tokens(k)(2:)), e, e2)) then
+                    call zoa_emit("Error:  ENT: bad pupil point "//trim(tokens(k)), "red"); return
+                end if
+            else if (isInputNumber(trim(tokens(k))) .and. nNum < 2) then
+                nNum = nNum + 1
+                v(nNum) = str2real8(trim(tokens(k)))
+            else
+                nNum = 3
+            end if
+        end do
+        if (lis) then
+            if (e == 0) then
+                e = 1; e2 = MAX_ENT
+            end if
+            call listPupilPoints(max(1, e), min(MAX_ENT, e2))
+            return
+        end if
+        if (e2 /= e .or. nNum /= 2) then
+            call zoa_emit("Error:  expected ENT [Ei] [VIG] x y  (x, y fractions of the pupil radius)", "red")
+            return
+        end if
+        if (e == 0) then
+            do k = 1, MAX_ENT
+                if (.not. optim%entDefined(k)) then
+                    e = k; exit
+                end if
+            end do
+        end if
+        if (e < 1 .or. e > MAX_ENT) then
+            call zoa_emit("Error:  ENT: pupil points are E1..E"//trim(int2str(MAX_ENT)), "red"); return
+        end if
+        optim%entPupil(:, e) = v
+        optim%entVig(e) = vig
+        optim%entDefined(e) = .true.
+    end procedure definePupilPoint
+
+    subroutine listPupilPoints(e1, e2)
+        use optim_types, only: optim
+        integer, intent(in) :: e1, e2
+        integer :: k, n
+        character(len=120) :: line
+        n = 0
+        do k = e1, e2
+            if (.not. optim%entDefined(k)) cycle
+            if (n == 0) call zoa_emit("  POINT         X PUPIL         Y PUPIL", "black")
+            n = n + 1
+            write(line, '(2X,A6,2F16.10,A)') 'E'//trim(int2str(k)), optim%entPupil(1, k), &
+            &  optim%entPupil(2, k), trim(merge('  VIG', '     ', optim%entVig(k)))
+            call zoa_emit(trim(line), "black")
+        end do
+        if (n == 0) call zoa_emit("No pupil points defined (ENT Ei x y)", "black")
+    end subroutine
+
+    ! "k" or "i..j" -> a, b (b = a for a single index)
+    logical function parseIndexRange(t, a, b) result(ok)
+        use command_utils, only: isInputNumber
+        character(len=*), intent(in) :: t
+        integer, intent(out) :: a, b
+        integer :: p
+        ok = .false.
+        a = 0; b = 0
+        p = index(t, '..')
+        if (p > 0) then
+            if (.not. (isInputNumber(t(1:p-1)) .and. isInputNumber(trim(t(p+2:))))) return
+            a = str2int(t(1:p-1)); b = str2int(trim(t(p+2:)))
+        else
+            if (.not. isInputNumber(trim(t))) return
+            a = str2int(trim(t)); b = a
+        end if
+        ok = (a >= 1 .and. b >= a)
+    end function
+
+    !## cmd:      ABR
+    !## syntax:   ABR [Fi..j] Ei..j|Ri..j [Wi..j] OPD [weight [target]]
+    !## category: Optimization
+    !## desc:     AUT: user-defined error function terms (CODE V ERR USR) -- one OPD term
+    !##           (target, default 0; weight, default 1) for every field (default all with
+    !##           a weight), pupil point Ei (ENT) or reference ray Ri, and wavelength (default
+    !##           all with a weight).  The terms are added to the merit list one by one, as
+    !##           OPD Ei Fk Wm.  Only the OPD item is supported.
+    !##
+    module procedure addAberrationTerms
+        use command_utils, only: isInputNumber
+        use optim_types, only: optim, MAX_ENT, addMeritEntry, ID_ROLE_OBJECTIVE, nM
+        use global_widgets, only: sysConfig
+        character(len=80) :: tokens(40)
+        integer :: numTokens, k, f1, f2, p1, p2, w1, w2, nNum, f, p, l, nBefore
+        real(real64) :: nums(2), wt, tg
+        character(len=1) :: pk
+        logical :: haveItem
+
+        call parse(trim(iptStr), ' ', tokens, numTokens)
+        f1 = 0; f2 = 0; p1 = 0; p2 = 0; w1 = 0; w2 = 0; nNum = 0; pk = ' '
+        haveItem = .false.
+        do k = 2, numTokens
+            select case (tokens(k)(1:1))
+            case ('F', 'E', 'R', 'W')
+                if (trim(tokens(k)) == 'OPD') cycle
+                if (len_trim(tokens(k)) > 1 .and. index('0123456789', tokens(k)(2:2)) > 0) then
+                    select case (tokens(k)(1:1))
+                    case ('F'); if (.not. parseIndexRange(trim(tokens(k)(2:)), f1, f2)) goto 90
+                    case ('W'); if (.not. parseIndexRange(trim(tokens(k)(2:)), w1, w2)) goto 90
+                    case default
+                        if (pk /= ' ') then
+                            call zoa_emit("Error:  ABR: give pupil points Ei or rays Ri, not both", "red"); return
+                        end if
+                        pk = tokens(k)(1:1)
+                        if (.not. parseIndexRange(trim(tokens(k)(2:)), p1, p2)) goto 90
+                    end select
+                    cycle
+                end if
+            end select
+            if (trim(tokens(k)) == 'OPD') then
+                haveItem = .true.
+            else if (isInputNumber(trim(tokens(k))) .and. nNum < 2) then
+                nNum = nNum + 1
+                nums(nNum) = str2real8(trim(tokens(k)))
+            else if (isInputNumber(trim(tokens(k)))) then
+                goto 90
+            else
+                call zoa_emit("Error:  ABR: "//trim(tokens(k))//" is not supported (only the OPD item)", "red")
+                return
+            end if
+        end do
+        if (.not. haveItem .or. pk == ' ') goto 90
+        if (f1 == 0) then
+            f1 = 1; f2 = sysConfig%numFields
+        end if
+        if (w1 == 0) then
+            w1 = 1; w2 = sysConfig%numWavelengths
+        end if
+        if (f2 > sysConfig%numFields) then
+            call zoa_emit("Error:  ABR: fields are F1..F"//trim(int2str(sysConfig%numFields)), "red"); return
+        end if
+        if (w2 > sysConfig%numWavelengths) then
+            call zoa_emit("Error:  ABR: wavelengths are W1..W"//trim(int2str(sysConfig%numWavelengths)), "red"); return
+        end if
+        if (pk == 'E') then
+            if (p2 > MAX_ENT) goto 90
+            do p = p1, p2
+                if (.not. optim%entDefined(p)) then
+                    call zoa_emit("Error:  ABR: pupil point E"//trim(int2str(p))//" is not defined (ENT)", "red")
+                    return
+                end if
+            end do
+        else if (p2 > 9) then
+            call zoa_emit("Error:  ABR: reference rays are R1..R9", "red"); return
+        end if
+        wt = 1.0_real64; tg = 0.0_real64
+        if (nNum >= 1) wt = nums(1)
+        if (nNum >= 2) tg = nums(2)
+        if (wt < 0.0_real64) then
+            call zoa_emit("Error:  ABR: the weight must not be negative", "red"); return
+        end if
+        nBefore = nM
+        do f = f1, f2
+            ! a field or wavelength with no weight is left out when all are
+            ! asked for by default
+            do p = p1, p2
+                do l = w1, w2
+                    if (pk == 'E') then
+                        call addMeritEntry('OPD', ID_ROLE_OBJECTIVE, tg, weight=wt, iF=f, iW=l, iE=p)
+                    else
+                        call addMeritEntry('OPD', ID_ROLE_OBJECTIVE, tg, weight=wt, iF=f, iW=l, iR=p)
+                    end if
+                end do
+            end do
+        end do
+        call zoa_emit("ABR: "//trim(int2str(nM - nBefore))//" OPD terms added ("// &
+        &  trim(int2str(nM))//" in the merit list)", "black")
+        return
+90      call zoa_emit("Error:  expected ABR [Fi..j] Ei..j|Ri..j [Wi..j] OPD [weight [target]]", "red")
+    end procedure addAberrationTerms
+
+    !## cmd:      OPDGRID
+    !## syntax:   OPDGRID rings arms [SYM Y|N] [WT w]
+    !## category: Optimization
+    !## desc:     AUT: wavefront wizard (Zoa; like OpticStudio's optimization wizard) --
+    !##           fills the merit list with OPD terms on a polar pupil grid, Gaussian
+    !##           quadrature in radius (rings, 1..20) and evenly spaced arms (1..72) from
+    !##           +Y, for every field and wavelength with a weight.  Points are ENT E1..En
+    !##           VIG (the vignetted pupil); each term is OPD Ek Fj Wm 0 weight, the weights
+    !##           (quadrature x field x wavelength weights, times w, default 1) summing to w,
+    !##           so the error function is w x the mean square OPD (waves^2).  SYM Y samples
+    !##           only the +X half pupil (default: Y when no X field and no tilt or
+    !##           decenter).  Replaces the pupil points and the OPD Ei terms of an earlier
+    !##           OPDGRID or ABR.
+    !##
+    module procedure opdGridWizard
+        use command_utils, only: isInputNumber
+        use optim_types, only: optim, MAX_ENT, MAX_MERIT, addMeritEntry, ID_ROLE_OBJECTIVE, &
+        &                      nM, meritInUse, lastMeritSet
+        use global_widgets, only: sysConfig
+        use mod_surface, only: surf_tilt_flag, surf_decenter_flag
+        use mod_lens_data_manager, only: ldm
+        character(len=80) :: tokens(40)
+        integer :: numTokens, k, nRing, nArm, nPts, i, j, f, l, e, nTerms, nF, nW, nKept
+        real(real64) :: total, u(20), a(20), r, th, x, y, fw(25), lw(10), aw, pw(MAX_ENT)
+        logical :: sym, symGiven
+        real(real64), parameter :: pi = 3.14159265358979323846_real64
+
+        call parse(trim(iptStr), ' ', tokens, numTokens)
+        if (numTokens < 3) goto 90
+        if (.not. (isInputNumber(trim(tokens(2))) .and. isInputNumber(trim(tokens(3))))) goto 90
+        nRing = str2int(trim(tokens(2)))
+        nArm = str2int(trim(tokens(3)))
+        if (nRing < 1 .or. nRing > 20 .or. nArm < 1 .or. nArm > 72) then
+            call zoa_emit("Error:  OPDGRID: rings 1..20, arms 1..72", "red"); return
+        end if
+        total = 1.0_real64
+        symGiven = .false.
+        k = 4
+        do while (k <= numTokens)
+            select case (trim(tokens(k)))
+            case ('SYM')
+                if (k + 1 > numTokens) goto 90
+                select case (trim(tokens(k+1)))
+                case ('Y', 'YES'); sym = .true.
+                case ('N', 'NO');  sym = .false.
+                case default; goto 90
+                end select
+                symGiven = .true.
+                k = k + 2
+            case ('WT')
+                if (k + 1 > numTokens) goto 90
+                if (.not. isInputNumber(trim(tokens(k+1)))) goto 90
+                total = str2real8(trim(tokens(k+1)))
+                if (total <= 0.0_real64) then
+                    call zoa_emit("Error:  OPDGRID: WT must be greater than 0", "red"); return
+                end if
+                k = k + 2
+            case default
+                goto 90
+            end select
+        end do
+        if (.not. symGiven) then
+            ! the +-X halves of the pupil see the same wavefront when the lens
+            ! is symmetric about the YZ plane
+            sym = all(sysConfig%relativeFields(1, 1:sysConfig%numFields) == 0.0_real64)
+            do k = 0, ldm%getLastSurf()
+                if (surf_tilt_flag(k) /= 0 .or. surf_decenter_flag(k) /= 0) sym = .false.
+            end do
+        end if
+
+        ! field and wavelength weights, each summing to 1
+        nF = min(sysConfig%numFields, size(fw)); nW = min(sysConfig%numWavelengths, size(lw))
+        fw = 0.0_real64; lw = 0.0_real64
+        fw(1:nF) = max(sysConfig%fieldWeights(1:min(nF, size(sysConfig%fieldWeights))), 0.0_real64)
+        if (sum(fw) <= 0.0_real64) fw(1:nF) = 1.0_real64
+        fw = fw/sum(fw)
+        lw(1:nW) = max(sysConfig%spectralWeights(1:nW), 0.0_real64)
+        if (sum(lw) <= 0.0_real64) lw(1:nW) = 1.0_real64
+        lw = lw/sum(lw)
+
+        ! the pupil points: ring i at r = sqrt(u_i), u_i the Gauss-Legendre
+        ! nodes on [0, 1] (quadrature in r^2, i.e. in area), weight a_i; arms
+        ! at theta = j*360/arms from +Y towards +X, weight 1/arms (2/arms for
+        ! an off-axis arm of a symmetric half pupil)
+        call gaussLegendre01(nRing, u(1:nRing), a(1:nRing))
+        nPts = 0
+        do i = 1, nRing
+            r = sqrt(u(i))
+            nKept = 0
+            do j = 0, nArm - 1
+                th = 2.0_real64*pi*j/nArm
+                x = r*sin(th); y = r*cos(th)
+                if (abs(x) < 1.0e-12_real64) x = 0.0_real64
+                if (abs(y) < 1.0e-12_real64) y = 0.0_real64
+                aw = 1.0_real64/nArm
+                if (sym) then
+                    if (x < 0.0_real64) cycle
+                    if (x > 0.0_real64) aw = 2.0_real64/nArm
+                end if
+                if (nPts >= MAX_ENT) then
+                    call zoa_emit("Error:  OPDGRID: too many pupil points", "red"); return
+                end if
+                nPts = nPts + 1
+                optim%entPupil(:, nPts) = [x, y]
+                pw(nPts) = a(i)*aw
+            end do
+        end do
+        nTerms = nPts*count(fw(1:nF) > 0.0_real64)*count(lw(1:nW) > 0.0_real64)
+
+        ! replace an earlier grid: the OPD Ei terms and the pupil points
+        j = 0
+        do i = 1, nM
+            if (trim(meritInUse(i)%name) == 'OPD' .and. meritInUse(i)%iE > 0) cycle
+            j = j + 1
+            if (j /= i) meritInUse(j) = meritInUse(i)
+        end do
+        if (j + nTerms > MAX_MERIT) then
+            call zoa_emit("Error:  OPDGRID: "//trim(int2str(nTerms))//" terms do not fit in the merit list ("// &
+            &  trim(int2str(MAX_MERIT))//"); use fewer rings or arms", "red")
+            return
+        end if
+        nM = j
+        lastMeritSet = 0
+        do e = 1, MAX_ENT
+            if (e <= nPts) then
+                optim%entDefined(e) = .true.
+                optim%entVig(e) = .true.
+            else
+                optim%entDefined(e) = .false.
+                optim%entVig(e) = .false.
+                optim%entPupil(:, e) = 0.0_real64
+            end if
+        end do
+
+        do f = 1, nF
+            if (fw(f) <= 0.0_real64) cycle
+            do e = 1, nPts
+                do l = 1, nW
+                    if (lw(l) <= 0.0_real64) cycle
+                    call addMeritEntry('OPD', ID_ROLE_OBJECTIVE, 0.0_real64, &
+                    &  weight=total*fw(f)*lw(l)*pw(e), iF=f, iW=l, iE=e)
+                end do
+            end do
+        end do
+        call zoa_emit("OPDGRID: "//trim(int2str(nRing))//" rings x "//trim(int2str(nArm))//" arms"// &
+        &  trim(merge(" (symmetric: the +X half pupil)", "                               ", sym))// &
+        &  " = "//trim(int2str(nPts))//" pupil points (E1..E"//trim(int2str(nPts))//"); "// &
+        &  trim(int2str(nTerms))//" OPD terms", "black")
+        return
+90      call zoa_emit("Error:  expected OPDGRID rings arms [SYM Y|N] [WT w]", "red")
+    end procedure opdGridWizard
+
+    ! Gauss-Legendre nodes and weights on [0, 1] (weights sum to 1).
+    subroutine gaussLegendre01(n, x, w)
+        integer, intent(in) :: n
+        real(real64), intent(out) :: x(n), w(n)
+        real(real64), parameter :: pi = 3.14159265358979323846_real64
+        real(real64) :: z, z1, p1, p2, p3, pp
+        integer :: i, j, it
+        do i = 1, n
+            z = cos(pi*(i - 0.25_real64)/(n + 0.5_real64))
+            do it = 1, 100
+                p1 = 1.0_real64; p2 = 0.0_real64
+                do j = 1, n
+                    p3 = p2; p2 = p1
+                    p1 = ((2*j - 1)*z*p2 - (j - 1)*p3)/j
+                end do
+                pp = n*(z*p1 - p2)/(z*z - 1.0_real64)
+                z1 = z
+                z = z1 - p1/pp
+                if (abs(z - z1) < 1.0e-15_real64) exit
+            end do
+            ! node on [-1,1] -> [0,1]; weight 2/((1-z^2) pp^2) -> half
+            x(n + 1 - i) = 0.5_real64*(1.0_real64 + z)
+            w(n + 1 - i) = 1.0_real64/((1.0_real64 - z*z)*pp*pp)
+        end do
+    end subroutine
 
     !## cmd:      VLI
     !## syntax:   VLI [IA] [Y|N]
@@ -2141,7 +2556,7 @@ contains
                         end if
                         e = evaluators(idx)
                         e%iS = q%iS; e%iS2 = q%iS2; e%iW = q%iW; e%iW2 = q%iW2
-                        e%iZ = q%iZ; e%iF = q%iF; e%iR = q%iR; e%mec = q%mec
+                        e%iZ = q%iZ; e%iF = q%iF; e%iR = q%iR; e%iE = q%iE; e%mec = q%mec
                         res = e%func()
                     end block
                 end if

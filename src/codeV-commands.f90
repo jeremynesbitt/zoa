@@ -289,6 +289,15 @@ module codeV_commands
    module subroutine defineUserRay(iptStr)
    character(len=*) :: iptStr
    end subroutine defineUserRay
+   module subroutine definePupilPoint(iptStr)
+   character(len=*) :: iptStr
+   end subroutine definePupilPoint
+   module subroutine addAberrationTerms(iptStr)
+   character(len=*) :: iptStr
+   end subroutine addAberrationTerms
+   module subroutine opdGridWizard(iptStr)
+   character(len=*) :: iptStr
+   end subroutine opdGridWizard
    module subroutine fieSetOption(iptStr)
    character(len=*) :: iptStr
    end subroutine fieSetOption
@@ -1312,10 +1321,19 @@ module codeV_commands
             end if
         end if
 
-        ! AUT: RAY Rk Fj x y defines a user reference ray (RAY is the legacy
-        ! single-ray trace elsewhere)
-        if (cmd_loop == AUT_LOOP .and. trim(iptCmd) == 'RAY') then
+        ! AUT / TAR (a saved merit block): RAY Rk Fj x y defines a user
+        ! reference ray (RAY is the legacy single-ray trace elsewhere)
+        if ((cmd_loop == AUT_LOOP .or. cmd_loop == TAR_LOOP) .and. trim(iptCmd) == 'RAY') then
             call defineUserRay(currentCommand); boolResult = .TRUE.; return
+        end if
+        ! AUT / TAR / UPD CON: pupil points (ENT), user-defined error function
+        ! terms (ABR) and the wavefront wizard (OPDGRID)
+        if (cmd_loop == AUT_LOOP .or. cmd_loop == TAR_LOOP .or. cmd_loop == CON_UPDATE_LOOP) then
+            select case (trim(iptCmd))
+            case ('ENT'); call definePupilPoint(currentCommand); boolResult = .TRUE.; return
+            case ('ABR'); call addAberrationTerms(currentCommand); boolResult = .TRUE.; return
+            case ('OPDGRID'); call opdGridWizard(currentCommand); boolResult = .TRUE.; return
+            end select
         end if
         ! AUT / TAR (a saved merit block): INT Y|N, interactive optimization
         ! (INT is a legacy word elsewhere)
@@ -1327,7 +1345,7 @@ module codeV_commands
         ! other things outside it)
         if (cmd_loop == AUT_LOOP .or. cmd_loop == TAR_LOOP) then
             select case (trim(iptCmd))
-            case ('ERR', 'DEL', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD', 'WTC')
+            case ('ERR', 'DEL', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD', 'WTC', 'WFR')
                 call setErrorFunctionOption(currentCommand); boolResult = .TRUE.; return
             end select
         end if
@@ -1336,7 +1354,7 @@ module codeV_commands
         ! entered) and a DEL that is not DEL x (DEL CON n keeps its meaning).
         if (cmd_loop == CON_UPDATE_LOOP) then
             select case (trim(iptCmd))
-            case ('ERR', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD')
+            case ('ERR', 'WTA', 'OBS', 'SAP', 'MER', 'SAG', 'DMD', 'WFR')
                 call setErrorFunctionOption(currentCommand); boolResult = .TRUE.; return
             case ('DEL')
                 block

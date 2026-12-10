@@ -416,3 +416,120 @@ MXC 12
 MNC 3
 SAV upderr
 PRT upderr
+
+! ---- OPD [Ri] [Fk] [Wm]: wave aberration of a reference ray ----
+! OPD of a user ray (RAY R6 F2 0 0.8) equals the YFAN OPD value at the same
+! pupil point (0.33425 waves at y = 0.8, field 2, W1); R1 (the chief ray) is
+! 0; W2 changes the wavelength.  RAY definitions are saved with the merit
+! block (before the terms that use them) and restored by RES.
+! (TAR ... GO sets up the merit block without optimizing.)
+RES osdtriplet
+TAR
+RAY R6 F2 0 0.8
+RAY R9 F3 0.125 -0.5
+OPD R6 F2 0 1
+OPD R9 F3 = 0.1
+GO
+EVA OPD R6 F2
+EVA OPD R1 F2
+EVA OPD R2 F1
+EVA OPD R2 F1 W2
+FOB 0.7
+YFAN OPD, -1, 1, 1, 11
+SAV opdray
+PRT opdray
+RES opdray
+EVA OPD R6 F2
+EVA OPD R9 F3
+! OPD in an optimization: two curvatures, EFL held, OPD of R6 as a term and
+! the R2 F1 edge OPD as a constraint
+RES osdtriplet
+AUT
+CCY S2 0
+CCY S5 0
+RAY R6 F2 0 0.8
+OPD R6 F2 0 1
+OPD R2 F1 = 0.1
+EFL = 50
+MXC 20
+GO
+EVA OPD R2 F1
+EVA EFL
+
+! ---- Wavefront wizard (OPDGRID), ENT pupil points, ABR, WFR Y ----
+! OPDGRID 3 6: Gaussian rings at r = 0.3357 0.7071 0.9420 (OpticStudio's),
+! arms every 60 deg from +Y; the triplet is symmetric, so only the +X half
+! (12 points), one OPD Ek Fj Wm term per field x point x wavelength (180).
+! Ring 1 on-axis arm weight = 5/18 x 1/6 x 1/3 field x 1/5 wavelength.
+! OPD E1 equals OPD of a user ray at the same pupil point (and E9's VIG
+! point equals it unvignetted: the triplet has no vignetting)
+RES osdtriplet
+TAR
+OPDGRID 3 6
+ENT LIS
+RAY R6 F2 0 0.335710687
+GO
+EVA OPD E1 F2 W1
+EVA OPD R6 F2 W1
+EVA OPD E9 F3 W2
+! a small grid round-trips through SAV/RES (points at full precision,
+! weights too); SYM N keeps the full pupil; WFR and an explicit WTA save
+RES osdtriplet
+TAR
+OPDGRID 1 2 WT 2
+WFR Y
+WTA 0.5
+GO
+SAV opdgrid
+PRT opdgrid
+RES opdgrid
+LCON
+TAR
+OPDGRID 1 3 SYM N
+ENT LIS
+GO
+! ENT without Ei takes the next free point; ABR expands into OPD terms;
+! the errors
+RES osdtriplet
+TAR
+ENT E5 0.1 0.2
+ENT VIG 0.3 -0.4
+ENT LIS
+ABR F2 E1..5 W1 OPD 0.5
+ABR F2 E5 W1..2 OPD 0.5 0.1
+ABR F1 R2 OPD
+ABR F1 E99 OPD
+ABR E5 X
+OPD R2 E5 F1 0 1
+OPD E777 F1 0 1
+OPDGRID 0 6
+GO
+LCON
+! WFR Y by hand: F1, W1 and the meridional fan at DEL 0.5 only -- OPD at
+! y = 0, +-0.5, +-1 is 0, 0.049138, 0.47377 (the YFAN OPD below), so the
+! RMS about the mean (WTA 0 with WFR) is 0.21679; WFR N is the ray CDV
+RES osdtriplet
+FOB 0
+YFAN OPD, -1, 1, 1, 5
+WTF 100 0 0
+WTW 100 0 0 0 0
+TAR
+MER Y
+DEL 0.5
+WFR Y
+GO
+EVA CDV
+TAR
+WFR N
+GO
+EVA CDV
+! A short optimization on the wizard's terms (EFL held)
+RES osdtriplet
+AUT
+CCY S2 0
+CCY S5 0
+OPDGRID 2 4
+EFL = 50
+MXC 4
+GO
+EVA EFL

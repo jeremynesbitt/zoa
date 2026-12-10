@@ -148,6 +148,10 @@ contains
                 xc = rr%rr(1, img); yc = rr%rr(2, img)
             end if
             vig = sysConfig%getVignetting(f)
+            if (optim%cdvWfr) then
+                call wfrField(f)
+                cycle
+            end if
             do l = 1, nwl
                 if (ww(l) == 0.0_long) cycle
                 do k = 1, n
@@ -173,6 +177,79 @@ contains
             end do
         end do
         if (sw > 0.0_long) res = sqrt(swe/sw)
+
+    contains
+
+        ! WFR Y: field f's share of the wavefront variance, in waves^2.  Per
+        ! wavelength, the OPD of every grid ray (against the field's chief ray
+        ! and the RSL reference sphere, as OPD and RIM WFR give it), minus
+        ! the weighted mean (piston).  A ray that does not trace counts with a
+        ! deviation of 10 waves, or twice the field's largest traced
+        ! deviation if that is more (all of them when the chief ray fails).
+        subroutine wfrField(f)
+            use DATLEN, only: RAYRAY, RAYEXT
+            integer, intent(in) :: f
+            interface
+                subroutine RAY_OPD(IWRAY, IWWAV, OOPD, OPDW, OK)
+                    import :: long
+                    integer, intent(in) :: IWRAY, IWWAV
+                    real(long), intent(out) :: OOPD, OPDW
+                    logical, intent(out) :: OK
+                end subroutine
+            end interface
+            real(long) :: opd(n), wk(n), oopd, opdw, wta, mean, sws, dmax, penW
+            logical :: good(n), okr
+            integer :: kk, nGood
+
+            wta = optim%cdvWta
+            if (.not. optim%cdvWtaSet) wta = 0.0_long
+            do l = 1, nwl
+                if (ww(l) == 0.0_long) cycle
+                nGood = 0
+                do kk = 1, n
+                    rho2 = gx(kk)**2 + gy(kk)**2
+                    wk(kk) = 0.0_long
+                    good(kk) = .false.
+                    if (optim%cdvObs > 0.0_long .and. rho2 < optim%cdvObs**2) cycle
+                    wk(kk) = wt(f)*ww(l)*max(0.0_long, 1.0_long - wta*min(rho2, 1.0_long))
+                    if (.not. chiefOk) cycle
+                    py = gy(kk)*merge(1.0_long - vig(1), 1.0_long - vig(2), gy(kk) >= 0.0_long)
+                    px = gx(kk)*merge(1.0_long - vig(3), 1.0_long - vig(4), gx(kk) >= 0.0_long)
+                    req%px = px; req%py = py; req%iwl = l
+                    call trace_ray(ctx, req, rr)
+                    if (rr%status /= RAY_OK) cycle
+                    ! the legacy OPD routine reads the ray from RAYRAY
+                    RAYRAY(1:50, ctx%obj:ctx%img) = rr%rr(1:50, ctx%obj:ctx%img)
+                    RAYEXT = .true.
+                    call RAY_OPD(l, l, oopd, opdw, okr)
+                    if (.not. okr) cycle
+                    opd(kk) = opdw
+                    good(kk) = .true.
+                    nGood = nGood + 1
+                end do
+                mean = 0.0_long; sws = 0.0_long
+                do kk = 1, n
+                    if (good(kk)) then
+                        mean = mean + wk(kk)*opd(kk); sws = sws + wk(kk)
+                    end if
+                end do
+                if (sws > 0.0_long) mean = mean/sws
+                dmax = 0.0_long
+                do kk = 1, n
+                    if (good(kk)) dmax = max(dmax, abs(opd(kk) - mean))
+                end do
+                penW = max(10.0_long, 2.0_long*dmax)
+                do kk = 1, n
+                    if (wk(kk) == 0.0_long) cycle
+                    sw = sw + wk(kk)
+                    if (good(kk)) then
+                        swe = swe + wk(kk)*(opd(kk) - mean)**2
+                    else
+                        swe = swe + wk(kk)*penW**2
+                    end if
+                end do
+            end do
+        end subroutine
     end function
 
     module function getEFLConstraint(self) result(res)
@@ -320,7 +397,7 @@ contains
         class(merit_entry) :: self
         real(long) :: res
         integer :: f, r, w, s, row
-        real(long) :: vig(4), py, px
+        real(long) :: py, px
 
         res = 0.0_long
         f = merge(self%iF, 1, self%iF > 0)
@@ -338,6 +415,24 @@ contains
         case ('SRM'); row = 14
         case default; row = 15
         end select
+        if (.not. refRayPupil(r, f, px, py)) return
+        call kdp_silent_begin()
+        call kdp_fob(sysConfig%relativeFields(2,f), sysConfig%relativeFields(1,f))
+        call kdp_ray(py, px, real(w, long))
+        call kdp_silent_end()
+        if (.not. RAYEXT .or. s < NEWOBJ .or. s > NEWIMG) return
+        res = RAYRAY(row, s)
+    end function
+
+    ! Relative pupil coordinates of reference ray r of field f: R1 the chief
+    ! ray, R2..R5 the vignetted pupil edges (+Y, -Y, +X, -X), R6..R9 the
+    ! user rays (RAY Rk Fj x y).  False for an undefined user ray.
+    logical function refRayPupil(r, f, px, py) result(ok)
+        use global_widgets, only: sysConfig
+        integer, intent(in) :: r, f
+        real(long), intent(out) :: px, py
+        real(long) :: vig(4)
+        ok = .false.
         vig = sysConfig%getVignetting(f)
         py = 0.0_long; px = 0.0_long
         select case (r)
@@ -351,12 +446,70 @@ contains
             px = optim%userRayPupil(1, r, f)
             py = optim%userRayPupil(2, r, f)
         end select
+        ok = .true.
+    end function
+
+    ! OPD [Ri] [Fk] [Wm] (CODE V): the optical path difference of reference
+    ! ray Ri (default R1, the chief ray, so 0) of field Fk (default F1) at
+    ! wavelength Wm (default the reference), in waves of Wm -- against that
+    ! field's chief ray and the RSL reference sphere, the same value RIM WFR
+    ! and the YFAN/XFAN OPD qualifier report.  0 when the ray fails.
+    module function getRayOPDConstraint(self) result(res)
+        use global_widgets, only: sysConfig
+        use mod_kdp_api, only: kdp_fob, kdp_ray, kdp_silent_begin, kdp_silent_end
+        class(merit_entry) :: self
+        real(long) :: res
+        interface
+            subroutine RAY_OPD(IWRAY, IWWAV, OOPD, OPDW, OK)
+                import :: long
+                integer, intent(in) :: IWRAY, IWWAV
+                real(long), intent(out) :: OOPD, OPDW
+                logical, intent(out) :: OK
+            end subroutine
+        end interface
+        integer :: f, r, w
+        real(long) :: py, px, oopd, opdw
+        logical :: ok
+
+        res = 0.0_long
+        f = merge(self%iF, 1, self%iF > 0)
+        r = merge(self%iR, 1, self%iR > 0)
+        w = merge(self%iW, sysConfig%refWavelengthIndex, self%iW > 0)
+        if (self%iE > 0) then
+            if (.not. entPupilPoint(self%iE, f, px, py)) return
+        else
+            if (.not. refRayPupil(r, f, px, py)) return
+        end if
         call kdp_silent_begin()
         call kdp_fob(sysConfig%relativeFields(2,f), sysConfig%relativeFields(1,f))
         call kdp_ray(py, px, real(w, long))
         call kdp_silent_end()
-        if (.not. RAYEXT .or. s < NEWOBJ .or. s > NEWIMG) return
-        res = RAYRAY(row, s)
+        call RAY_OPD(w, w, oopd, opdw, ok)
+        if (ok) res = opdw
+    end function
+
+    ! Relative pupil coordinates of pupil point Ei (ENT Ei [VIG] x y) for
+    ! field f.  VIG: x, y are fractions of the vignetted pupil (VUY VLY VUX
+    ! VLX), scaled as the CDV grid is -- +y by 1-VUY, -y by 1-VLY, +x by
+    ! 1-VUX, -x by 1-VLX -- so 0 stays the chief ray and +-1 reach the
+    ! vignetted edges (the R2..R5 rays).  False for an undefined point.
+    logical function entPupilPoint(e, f, px, py) result(ok)
+        use global_widgets, only: sysConfig
+        integer, intent(in) :: e, f
+        real(long), intent(out) :: px, py
+        real(long) :: vig(4)
+        ok = .false.
+        px = 0.0_long; py = 0.0_long
+        if (e < 1 .or. e > MAX_ENT) return
+        if (.not. optim%entDefined(e)) return
+        px = optim%entPupil(1, e)
+        py = optim%entPupil(2, e)
+        if (optim%entVig(e)) then
+            vig = sysConfig%getVignetting(f)
+            py = py*merge(1.0_long - vig(1), 1.0_long - vig(2), py >= 0.0_long)
+            px = px*merge(1.0_long - vig(3), 1.0_long - vig(4), px >= 0.0_long)
+        end if
+        ok = .true.
     end function
 
     ! @NAME: a user-defined constraint -- its expression, evaluated now.

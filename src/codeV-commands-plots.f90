@@ -660,6 +660,9 @@ contains
     !## syntax:   WFR Y|N
     !## category: Plot Settings
     !## desc:     RIM: plot the wave aberration (OPD in waves) instead of the transverse ray aberration.
+    !##           AUT: the CDV error function minimizes the wavefront variance (RMS OPD in waves over
+    !##           the DEL grid, piston removed per field and wavelength) instead of the ray
+    !##           aberrations; WTA then defaults to 0.
     !##
     ! (the settings dropdown sends its entry id: 1 = No, 2 = Yes)
     module procedure rimSetOption

@@ -116,6 +116,7 @@ Most original KDP commands still work — see the original manual.
 
 | Parameter | Description |
 | --------- | ----------- |
+| ABR [Fi..j] Ei..j\|Ri..j [Wi..j] OPD [weight [target]] | AUT: user-defined error function terms (CODE V ERR USR) -- one OPD term (target, default 0; weight, default 1) for every field (default all with a weight), pupil point Ei (ENT) or reference ray Ri, and wavelength (default all with a weight).  The terms are added to the merit list one by one, as OPD Ei Fk Wm.  Only the OPD item is supported. |
 | AOI Sk [Ri] [Fk] = v \| AOI Sk [Ri] [Fk] v [w] | Angle of incidence (deg) of reference ray Ri (default R1) of field k (default F1) at Sk. AOR: angle of refraction. |
 | AST3 = v \| AST3 v [w] | Third-order astigmatism sum merit entry (the AST3 SUM shown by THO). |
 | ATC Sk = v \| ATC Sk v [w] | Center thickness after Sk divided by the diameter. |
@@ -133,6 +134,7 @@ Most original KDP commands still work — see the original manual.
 | EFX [Si..j] = v \| EFX [Si..j] v [w] | Effective focal length in the X-Z plane (equal to EFY: torics are not traced). |
 | EFY [Si..j] = v \| EFY [Si..j] v [w] | Effective focal length of the system or of surfaces Si..j (Y-Z plane). |
 | ENP = v \| ENP v [w] | Paraxial entrance pupil position from S1. |
+| ENT [Ei] [VIG] x y \| ENT [Ei..j] LIS | AUT: define pupil point Ei (E1..E1000; without Ei the next free one) at relative pupil x, y -- fractions of the pupil radius, or with VIG of the vignetted pupil (VUY VLY VUX VLX).  OPD Ei Fk Wm and ABR ... Ei..j OPD use it.  ENT LIS lists the points. |
 | ERR CDV\|USR\|BTH\|CON | AUT: the error function -- CDV the CODE V error function (weighted RMS transverse ray aberration over a pupil grid, all fields and wavelengths), USR the objective terms you defined (NAME targ weight), BTH both, CON constraints only (least change of the variables).  Without ERR: your terms if any, otherwise CDV. |
 | ET Sk [MEC] = v \| ET Sk [MEC] v [w] | Edge thickness after surface Sk: the worst case along the reference rays (as MNE/MAE).  With MEC, the mechanical clearance: the smallest gap between the two surfaces as drawn (each curve to its own drawn aperture, then flat to its element edge), out to the smaller element edge.  A CT or ET constraint on Sk turns the general constraints off for Sk. |
 | EXP = v \| EXP v [w] | Paraxial exit pupil position from the last surface before the image. |
@@ -163,6 +165,8 @@ Most original KDP commands still work — see the original manual.
 | MXT X | Set the maximum element center thickness (general constraint, inside AUT). |
 | OAL [Si..j] = v \| OAL [Si..j] v [w] | Distance from Si to Sj (thicknesses Si..j-1; default S1 to the last surface before the image). |
 | OBS fraction | AUT: CDV leaves out rays inside this fraction of the pupil radius (a central obscuration; default 0). |
+| OPD [Ri\|Ei] [Fk] [Wm] = v \| OPD [Ri\|Ei] [Fk] [Wm] v [w] | Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID. |
+| OPDGRID rings arms [SYM Y\|N] [WT w] | AUT: wavefront wizard (Zoa; like OpticStudio's optimization wizard) -- fills the merit list with OPD terms on a polar pupil grid, Gaussian quadrature in radius (rings, 1..20) and evenly spaced arms (1..72) from +Y, for every field and wavelength with a weight.  Points are ENT E1..En VIG (the vignetted pupil); each term is OPD Ek Fj Wm 0 weight, the weights (quadrature x field x wavelength weights, times w, default 1) summing to w, so the error function is w x the mean square OPD (waves^2).  SYM Y samples only the +X half pupil (default: Y when no X field and no tilt or decenter).  Replaces the pupil points and the OPD Ei terms of an earlier OPDGRID or ABR. |
 | PTB = v \| PTB v [w] | Petzval-blur merit entry. |
 | PTZ = v \| PTZ v [w] | Petzval-curvature merit entry (1/R of the Petzval surface, lens units^-1). |
 | RAY Rk Fj x y | AUT: define user reference ray Rk (R6..R9) of field Fj at relative pupil x, y, for ray constraints (Y R6 F3 SI = 0). |

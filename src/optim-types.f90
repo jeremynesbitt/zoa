@@ -26,6 +26,9 @@ module optim_types
         ! Range end (Si..j: iS..iS2; -1 = none), second wavelength (AX/LAT
         ! Wj Wm), reference ray Ri (AOI/AOR: 1 = chief .. 5).
         integer :: iS2 = -1, iW2 = 0, iR = 0
+        ! Pupil point Ei (CODE V ENT Ei x y; 0 = none) -- OPD at an entered
+        ! point instead of a reference ray
+        integer :: iE = 0
         real(long) :: px = 0.0_long, py = 0.0_long, hx = 0.0_long, hy = 0.0_long
         ! an = constraint WTC moved into the CODE V error function (it stays
         ! part of CDV, and is saved as "NAME = targ" + "WTC weight")
@@ -60,6 +63,9 @@ module optim_types
     real(kind=long), parameter :: CDV_DEL_DEFAULT = 0.0_long, CDV_WTA_DEFAULT = 0.5_long, &
     &                             CDV_OBS_DEFAULT = 0.0_long
     integer, parameter :: CDV_GRID = 0, CDV_SAP = 1, CDV_MER = 2, CDV_SAG = 3
+    ! Merit list capacity (a wavefront wizard grid is one entry per field x
+    ! pupil point x wavelength) and the number of ENT pupil points.
+    integer, parameter :: MAX_MERIT = 5000, MAX_ENT = 1000
     ! Constraint tolerance: a constraint is met when its residual (in its own
     ! units) is below this -- independent of IMP.  SLSQP has a single
     ! accuracy (acc = IMP) that also bounds the summed constraint violation,
@@ -81,6 +87,16 @@ module optim_types
         real(kind=long) :: cdvDel = CDV_DEL_DEFAULT, cdvWta = CDV_WTA_DEFAULT, &
         &                  cdvObs = CDV_OBS_DEFAULT
         integer :: cdvPattern = CDV_GRID
+        ! WFR Y (CODE V): the CDV error function minimizes the wavefront
+        ! variance instead of the transverse ray aberrations.  WTA then
+        ! defaults to 0 (CODE V: "0.5; with OPD, 0.0") unless WTA was given.
+        logical :: cdvWfr = .false.
+        logical :: cdvWtaSet = .false.
+        ! Pupil points E1..E(MAX_ENT) (CODE V ENT Ei [VIG] x y): relative
+        ! pupil X, Y; VIG = fractions of the vignetted pupil.
+        real(kind=long) :: entPupil(2, MAX_ENT) = 0.0_long
+        logical :: entDefined(MAX_ENT) = .false.
+        logical :: entVig(MAX_ENT) = .false.
         ! User reference rays R6..R9 (CODE V RAY Rk Fj x y): relative pupil
         ! X, Y per field; defined(k, f) once given.
         real(kind=long) :: userRayPupil(2, 6:9, 25) = 0.0_long
@@ -153,6 +169,10 @@ module optim_types
             real(long) :: res
         end function
         module function getRayDataConstraint(self) result(res)
+            class(merit_entry) :: self
+            real(long) :: res
+        end function
+        module function getRayOPDConstraint(self) result(res)
             class(merit_entry) :: self
             real(long) :: res
         end function
@@ -255,7 +275,7 @@ module optim_types
     procedure(udc_eval_iface), pointer :: udcEvaluator => null()
     ! The active merit function: objective terms + constraints, in the order
     ! the user defined them.
-    type(merit_entry), dimension(100) :: meritInUse
+    type(merit_entry), dimension(MAX_MERIT) :: meritInUse
 
     type(optimizer) :: optim
 
@@ -344,6 +364,8 @@ module optim_types
         call reg('SRL', getRayDataConstraint)
         call reg('SRM', getRayDataConstraint)
         call reg('SRN', getRayDataConstraint)
+        ! OPD of a reference ray (waves), as RIM WFR and the fans report it
+        call reg('OPD', getRayOPDConstraint)
         call reg('SA',  getThirdOrderConstraint)
         call reg('DST', getThirdOrderConstraint)
         ! the CODE V error function (ERR CDV): weighted RMS transverse ray
@@ -374,7 +396,8 @@ module optim_types
         &          (optim%mnc /= MNC_DEFAULT) .OR. optim%interactive .OR. &
         &          (optim%errMode /= ERR_AUTO) .OR. (optim%cdvDel /= CDV_DEL_DEFAULT) .OR. &
         &          (optim%cdvWta /= CDV_WTA_DEFAULT) .OR. (optim%cdvObs /= CDV_OBS_DEFAULT) .OR. &
-        &          (optim%cdvPattern /= CDV_GRID)
+        &          (optim%cdvPattern /= CDV_GRID) .OR. optim%cdvWfr .OR. optim%cdvWtaSet .OR. &
+        &          any(optim%entDefined)
     end function
 
     ! Objective terms the user wrote (not CDV, not WTC'd constraints).
@@ -466,7 +489,7 @@ module optim_types
     ! Add (or update, via idxToUpdate) a merit entry.  role selects objective
     ! term vs constraint; conType/weight apply to the matching role only.
     subroutine addMeritEntry(name, role, targ, conType, weight, idxToUpdate, iS, iW, iZ, &
-    &                        iS2, iW2, iF, iR, mec)
+    &                        iS2, iW2, iF, iR, mec, iE)
         character(len=*) :: name
         integer, intent(in) :: role
         real(long), intent(in) :: targ
@@ -474,10 +497,11 @@ module optim_types
         real(long), intent(in), optional :: weight
         integer, intent(in), optional :: idxToUpdate ! UPD CON; CHA n / UI edit path
         integer, intent(in), optional :: iS, iW, iZ  ! surface / wavelength / zoom
-        integer, intent(in), optional :: iS2, iW2, iF, iR
+        integer, intent(in), optional :: iS2, iW2, iF, iR, iE
         logical, intent(in), optional :: mec
         integer :: idx, ii, k
         type(merit_entry) :: e
+        character(len=12) :: cap
 
         idx = isNameInEvaluatorList(name)
         if (idx == 0) then
@@ -497,6 +521,7 @@ module optim_types
         if (present(iW2)) e%iW2 = iW2
         if (present(iF))  e%iF  = iF
         if (present(iR))  e%iR  = iR
+        if (present(iE))  e%iE  = iE
         if (present(mec)) e%mec = mec
 
         ii = 0
@@ -519,6 +544,12 @@ module optim_types
             end do
         end if
         if (ii == 0) then
+            if (nM >= size(meritInUse)) then
+                write(cap, '(I0)') size(meritInUse)
+                call LogTermUser("Error:  the merit function is full ("// &
+                &  trim(cap)//" entries); "//trim(name)//" not added")
+                return
+            end if
             nM = nM + 1
             ii = nM
         end if
@@ -537,7 +568,7 @@ module optim_types
         &   ((a%role == ID_ROLE_CONSTRAINT .or. a%fromWTC) .eqv. &
         &    (b%role == ID_ROLE_CONSTRAINT .or. b%fromWTC)) .and. a%conType == b%conType .and. &
         &   a%iS == b%iS .and. a%iW == b%iW .and. a%iZ == b%iZ .and. a%iS2 == b%iS2 .and. &
-        &   a%iW2 == b%iW2 .and. a%iF == b%iF .and. a%iR == b%iR .and. &
+        &   a%iW2 == b%iW2 .and. a%iF == b%iF .and. a%iR == b%iR .and. a%iE == b%iE .and. &
         &   a%density == b%density .and. a%px == b%px .and. a%py == b%py .and. &
         &   a%hx == b%hx .and. a%hy == b%hy .and. (a%mec .eqv. b%mec)
     end function
@@ -576,6 +607,7 @@ module optim_types
             case ('F'); names(j) = 'Field'
             case ('R'); names(j) = 'Ray'
             case ('Z'); names(j) = 'Zoom'
+            case ('E'); names(j) = 'Pupil point'
             case ('M'); names(j) = 'MEC (Y/N)'
             end select
         end do
@@ -607,6 +639,7 @@ module optim_types
         case ('XCN', 'YCN');                  lay = 'FW'
         case ('AOI', 'AOR');                  lay = 'SRF'
         case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN'); lay = 'SRFW'
+        case ('OPD');                         lay = 'RFWE'
         end select
     end function
 
@@ -641,6 +674,7 @@ module optim_types
         case ('F'); if (e%iF > 0)  t = int2str(e%iF)
         case ('R'); if (e%iR > 0)  t = int2str(e%iR)
         case ('Z'); if (e%iZ > 0)  t = int2str(e%iZ)
+        case ('E'); if (e%iE > 0)  t = int2str(e%iE)
         case ('M'); if (e%mec) t = 'MEC'
         end select
     end function
@@ -707,6 +741,7 @@ module optim_types
             case ('F'); if (e%iF > 0)  q = trim(q)//' F'//trim(int2str(e%iF))
             case ('R'); if (e%iR > 0)  q = trim(q)//' R'//trim(int2str(e%iR))
             case ('Z'); if (e%iZ > 0)  q = trim(q)//' Z'//trim(int2str(e%iZ))
+            case ('E'); if (e%iE > 0)  q = trim(q)//' E'//trim(int2str(e%iE))
             end select
         end do
         if (e%mec) q = trim(q)//' MEC'
@@ -725,12 +760,12 @@ module optim_types
     end subroutine
 
     ! Back-compat wrapper: add/update a constraint from its CLI spelling.
-    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR, mec)
+    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR, mec, iE)
         character(len=*) :: name
         real(long) :: val
         character(len=1) :: strType ! Either >, < =
         integer, optional :: idxToUpdate
-        integer, intent(in), optional :: iS, iW, iZ, iS2, iW2, iF, iR
+        integer, intent(in), optional :: iS, iW, iZ, iS2, iW2, iF, iR, iE
         logical, intent(in), optional :: mec
         integer :: conType
 
@@ -748,7 +783,7 @@ module optim_types
 
         call addMeritEntry(name, ID_ROLE_CONSTRAINT, val, conType=conType, &
         &                  idxToUpdate=idxToUpdate, iS=iS, iW=iW, iZ=iZ, &
-        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR, mec=mec)
+        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR, mec=mec, iE=iE)
 
     end subroutine
 
@@ -1156,7 +1191,7 @@ module optim_types
         implicit none
         class(optimizer) :: self
         integer :: fID
-        integer :: i
+        integer :: i, f, r
         character(len=1) :: q
         real(long),dimension(nV,3) :: VARDATA
 
@@ -1181,6 +1216,26 @@ module optim_types
             end if
             if (nM > 0 .OR. genSettingsModified()) then
                 write(fID, *) "TAR"
+            ! user reference rays first (RAY Rk Fj x y): the terms below may
+            ! use them
+            do f = 1, size(optim%userRayDefined, 2)
+                do r = 6, 9
+                    if (optim%userRayDefined(r, f)) write(fID, *) "RAY R"//trim(int2str(r))// &
+                    &  " F"//trim(int2str(f))//" "//trim(compactReal(optim%userRayPupil(1, r, f), 15))// &
+                    &  " "//trim(compactReal(optim%userRayPupil(2, r, f), 15))
+                end do
+            end do
+            ! pupil points (ENT Ei [VIG] x y), for the OPD Ei terms below
+            do r = 1, MAX_ENT
+                if (.not. optim%entDefined(r)) cycle
+                if (optim%entVig(r)) then
+                    write(fID, *) "ENT E"//trim(int2str(r))//" VIG "// &
+                    &  trim(compactReal(optim%entPupil(1, r), 15))//" "//trim(compactReal(optim%entPupil(2, r), 15))
+                else
+                    write(fID, *) "ENT E"//trim(int2str(r))//" "// &
+                    &  trim(compactReal(optim%entPupil(1, r), 15))//" "//trim(compactReal(optim%entPupil(2, r), 15))
+                end if
+            end do
             ! Objective terms first, then constraints (preserves the historical
             ! file order).  Objective line: NAME targ weight; the loader treats
             ! a bare numeric second token as an objective add (weight optional,
@@ -1188,7 +1243,7 @@ module optim_types
             do i=1,nM
                 if (meritInUse(i)%role == ID_ROLE_OBJECTIVE .and. .not. meritInUse(i)%fromWTC) then
                   write(fID, *) trim(meritInUse(i)%name)//trim(meritQualText(meritInUse(i)))// &
-                  &  " "//real2str(meritInUse(i)%targ)//" "//real2str(meritInUse(i)%weight)
+                  &  " "//real2str(meritInUse(i)%targ)//" "//trim(saveNum(meritInUse(i)%weight))
                 end if
             end do
             do i=1,nM
@@ -1223,7 +1278,8 @@ module optim_types
             case (ERR_CON); write(fID,'(A)') " ERR CON"
             end select
             if (optim%cdvDel /= CDV_DEL_DEFAULT) write(fID,*) "DEL "//real2str(optim%cdvDel)
-            if (optim%cdvWta /= CDV_WTA_DEFAULT) write(fID,*) "WTA "//real2str(optim%cdvWta)
+            if (optim%cdvWta /= CDV_WTA_DEFAULT .or. optim%cdvWtaSet) write(fID,*) "WTA "//real2str(optim%cdvWta)
+            if (optim%cdvWfr) write(fID,'(A)') " WFR Y"
             if (optim%cdvObs /= CDV_OBS_DEFAULT) write(fID,*) "OBS "//real2str(optim%cdvObs)
             select case (optim%cdvPattern)
             case (CDV_SAP); write(fID,'(A)') " SAP Y"
@@ -1236,6 +1292,20 @@ module optim_types
 
 
     end subroutine
+
+    ! A number for the save file: real2str's fixed 5 decimals when they hold
+    ! the value exactly (so existing files are unchanged), otherwise full
+    ! precision (the wavefront wizard's quadrature weights).
+    function saveNum(v) result(t)
+        use type_utils, only: real2str, compactReal
+        real(long), intent(in) :: v
+        character(len=32) :: t
+        real(long) :: back
+        integer :: ios
+        t = adjustl(real2str(v))
+        read(t, *, iostat=ios) back
+        if (ios /= 0 .or. abs(back - v) > 1.0e-12_long*max(1.0_long, abs(v))) t = compactReal(v, 15)
+    end function
 
     subroutine freezeAllSurfaces(self)
         use mod_lens_data_manager
@@ -1289,6 +1359,11 @@ module optim_types
         self%cdvPattern = CDV_GRID
         self%userRayDefined = .false.
         self%userRayPupil = 0.0_long
+        self%cdvWfr = .false.
+        self%cdvWtaSet = .false.
+        self%entDefined = .false.
+        self%entVig = .false.
+        self%entPupil = 0.0_long
 
     end subroutine removeAllConstraints
 

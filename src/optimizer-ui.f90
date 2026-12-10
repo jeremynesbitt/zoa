@@ -185,7 +185,10 @@ module optimizer_ui
     ! Optimizer settings: ERR, MXC, MNC, INT, DEL, WTA, OBS, SAP/MER/SAG
     type(c_ptr) :: optErr = c_null_ptr, optMxc = c_null_ptr, optMnc = c_null_ptr
     type(c_ptr) :: optInt = c_null_ptr, optDel = c_null_ptr, optWta = c_null_ptr
-    type(c_ptr) :: optObs = c_null_ptr, optPat = c_null_ptr
+    type(c_ptr) :: optObs = c_null_ptr, optPat = c_null_ptr, optWfr = c_null_ptr
+    ! Wavefront wizard dialog (OPDGRID)
+    type(c_ptr) :: wizDlg = c_null_ptr, wizRings = c_null_ptr, wizArms = c_null_ptr, &
+    &              wizSym = c_null_ptr, wizWt = c_null_ptr, wizInfo = c_null_ptr
     integer(c_int), target :: optNumIdx(3) = [1, 2, 3]
 
     contains
@@ -452,6 +455,14 @@ module optimizer_ui
         call g_signal_connect(optPat, "notify::selected"//c_null_char, c_funloc(opt_pat_cb))
         call gtk_grid_attach(grid, optPat, 2_c_int, r-1, 1_c_int, 1_c_int)
 
+        call optRow('WFR', 'CDV: minimize wavefront variance instead of ray aberrations', 'No')
+        optWfr = gtk_check_button_new()
+        call g_signal_connect(optWfr, "toggled"//c_null_char, c_funloc(opt_wfr_cb))
+        call gtk_grid_attach(grid, optWfr, 2_c_int, r-1, 1_c_int, 1_c_int)
+        call gtk_widget_set_tooltip_text(optWfr, &
+            & 'WFR Y: CDV is the RMS wavefront (waves, piston removed per field and wavelength) '// &
+            & 'over the same grid; WTA then defaults to 0.'//c_null_char)
+
         call gtk_widget_set_tooltip_text(optDel, 'Press Enter to apply (DEL value)'//c_null_char)
         call gtk_widget_set_tooltip_text(optWta, 'Press Enter to apply (WTA value)'//c_null_char)
         call gtk_widget_set_tooltip_text(optObs, 'Press Enter to apply (OBS value)'//c_null_char)
@@ -496,6 +507,7 @@ module optimizer_ui
         case (CDV_SAG); call gtk_drop_down_set_selected(optPat, 3_c_int)
         case default;   call gtk_drop_down_set_selected(optPat, 0_c_int)
         end select
+        call gtk_check_button_set_active(optWfr, merge(TRUE, FALSE, optim%cdvWfr))
         genRefreshing = .FALSE.
     contains
         subroutine setEntry(e, v)
@@ -554,6 +566,141 @@ module optimizer_ui
             call opt_send('INT N')
         end if
     end subroutine
+
+    subroutine opt_wfr_cb(widget, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, gdata
+        if (genRefreshing) return
+        if (gtk_check_button_get_active(widget) /= 0) then
+            call opt_send('WFR Y')
+        else
+            call opt_send('WFR N')
+        end if
+    end subroutine
+
+    ! ---- Wavefront wizard (Merit tab): OPD terms on a polar pupil grid ----
+    ! Rings (Gaussian quadrature), arms, symmetry and the total weight; Apply
+    ! sends OPDGRID in an UPD CON loop, which replaces an earlier grid.
+    subroutine wiz_open(widget, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, gdata
+        type(c_ptr) :: box, grid, lbl, bbox, b
+        character(len=40), target, save :: symItems(4) = [character(len=40) :: &
+            & 'Auto (no X field, tilt or decenter)', 'Yes: +X half pupil', 'No: full pupil', '']
+        type(c_ptr), target, save :: symPtrs(4)
+        integer :: i
+
+        if (c_associated(wizDlg)) then
+            call gtk_window_present(wizDlg)
+            return
+        end if
+        do i = 1, 3
+            symItems(i) = trim(symItems(i))//c_null_char
+            symPtrs(i) = c_loc(symItems(i))
+        end do
+        symPtrs(4) = c_null_ptr
+
+        wizDlg = gtk_window_new()
+        call gtk_window_set_title(wizDlg, "Wavefront Wizard (OPDGRID)"//c_null_char)
+        if (c_associated(optimizer_window)) call gtk_window_set_transient_for(wizDlg, optimizer_window)
+        call gtk_window_set_resizable(wizDlg, FALSE)
+        box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8_c_int)
+        call gtk_widget_set_margin_start(box, 12_c_int)
+        call gtk_widget_set_margin_end(box, 12_c_int)
+        call gtk_widget_set_margin_top(box, 12_c_int)
+        call gtk_widget_set_margin_bottom(box, 12_c_int)
+
+        lbl = gtk_label_new('Fill the merit function with OPD terms (waves, from the chief ray) '// &
+            & 'on a polar pupil grid, for every field and wavelength with a weight.'//c_null_char)
+        call gtk_label_set_wrap(lbl, TRUE)
+        call gtk_label_set_max_width_chars(lbl, 50_c_int)
+        call gtk_label_set_xalign(lbl, 0.0_c_float)
+        call gtk_box_append(box, lbl)
+
+        grid = gtk_grid_new()
+        call gtk_grid_set_column_spacing(grid, 12_c_int)
+        call gtk_grid_set_row_spacing(grid, 6_c_int)
+        call wizRow('Rings (Gaussian quadrature)', 0)
+        wizRings = gtk_spin_button_new_with_range(1.0_c_double, 20.0_c_double, 1.0_c_double)
+        call gtk_spin_button_set_value(wizRings, 3.0_c_double)
+        call gtk_grid_attach(grid, wizRings, 1_c_int, 0_c_int, 1_c_int, 1_c_int)
+        call wizRow('Arms (over 360 degrees)', 1)
+        wizArms = gtk_spin_button_new_with_range(1.0_c_double, 72.0_c_double, 1.0_c_double)
+        call gtk_spin_button_set_value(wizArms, 6.0_c_double)
+        call gtk_grid_attach(grid, wizArms, 1_c_int, 1_c_int, 1_c_int, 1_c_int)
+        call wizRow('Symmetry', 2)
+        wizSym = gtk_drop_down_new_from_strings(symPtrs)
+        call gtk_grid_attach(grid, wizSym, 1_c_int, 2_c_int, 1_c_int, 1_c_int)
+        call wizRow('Total weight', 3)
+        wizWt = gtk_entry_new()
+        call gtk_entry_buffer_set_text(gtk_entry_get_buffer(wizWt), '1'//c_null_char, -1_c_int)
+        call gtk_grid_attach(grid, wizWt, 1_c_int, 3_c_int, 1_c_int, 1_c_int)
+        call gtk_box_append(box, grid)
+
+        wizInfo = gtk_label_new('Replaces the pupil points and OPD terms of an earlier grid.  '// &
+            & 'With ERR not set, AUT uses these terms instead of CDV.'//c_null_char)
+        call gtk_label_set_wrap(wizInfo, TRUE)
+        call gtk_label_set_max_width_chars(wizInfo, 50_c_int)
+        call gtk_label_set_xalign(wizInfo, 0.0_c_float)
+        call gtk_box_append(box, wizInfo)
+
+        bbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6_c_int)
+        call gtk_widget_set_halign(bbox, GTK_ALIGN_END)
+        b = gtk_button_new_with_label("Close"//c_null_char)
+        call g_signal_connect(b, "clicked"//c_null_char, c_funloc(wiz_close))
+        call gtk_box_append(bbox, b)
+        b = gtk_button_new_with_label("Fill Merit Function"//c_null_char)
+        call g_signal_connect(b, "clicked"//c_null_char, c_funloc(wiz_apply))
+        call gtk_box_append(bbox, b)
+        call gtk_box_append(box, bbox)
+
+        call g_signal_connect(wizDlg, "destroy"//c_null_char, c_funloc(wiz_destroyed))
+        call gtk_window_set_child(wizDlg, box)
+        call gtk_window_present(wizDlg)
+    contains
+        subroutine wizRow(text, row)
+            character(len=*), intent(in) :: text
+            integer, intent(in) :: row
+            lbl = gtk_label_new(text//c_null_char)
+            call gtk_label_set_xalign(lbl, 0.0_c_float)
+            call gtk_grid_attach(grid, lbl, 0_c_int, int(row, c_int), 1_c_int, 1_c_int)
+        end subroutine
+    end subroutine
+
+    subroutine wiz_apply(widget, gdata) bind(c)
+        use gtk_sup, only: c_f_string_copy
+        use command_utils, only: isInputNumber
+        use type_utils, only: int2str
+        use zoa_output, only: zoa_emit
+        type(c_ptr), value, intent(in) :: widget, gdata
+        character(len=80) :: wt
+        character(len=200) :: cmd
+        call c_f_string_copy(gtk_entry_buffer_get_text(gtk_entry_get_buffer(wizWt)), wt)
+        wt = adjustl(wt)
+        if (.not. isInputNumber(trim(wt))) then
+            call zoa_emit('Wavefront wizard: the total weight "'//trim(wt)//'" is not a number', "red")
+            return
+        end if
+        cmd = 'OPDGRID '//trim(int2str(gtk_spin_button_get_value_as_int(wizRings)))//' '// &
+            & trim(int2str(gtk_spin_button_get_value_as_int(wizArms)))
+        select case (int(gtk_drop_down_get_selected(wizSym)))
+        case (1); cmd = trim(cmd)//' SYM Y'
+        case (2); cmd = trim(cmd)//' SYM N'
+        end select
+        cmd = trim(cmd)//' WT '//trim(wt)
+        call PROCESKDP('UPD CON; '//trim(cmd)//'; GO')
+        if (c_associated(meritCV)) call rebuildMeritTable(meritCV)
+        call opt_refresh()
+    end subroutine
+
+    subroutine wiz_close(widget, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, gdata
+        if (c_associated(wizDlg)) call gtk_window_destroy(wizDlg)
+    end subroutine
+
+    subroutine wiz_destroyed(widget, gdata) bind(c)
+        type(c_ptr), value, intent(in) :: widget, gdata
+        wizDlg = c_null_ptr
+    end subroutine
+
 
     subroutine opt_num_cb(widget, gdata) bind(c)
         use gtk_sup, only: c_f_string_copy
@@ -725,6 +872,8 @@ module optimizer_ui
         meritCV = c_null_ptr
         optErr = c_null_ptr; optMxc = c_null_ptr; optMnc = c_null_ptr; optInt = c_null_ptr
         optDel = c_null_ptr; optWta = c_null_ptr; optObs = c_null_ptr; optPat = c_null_ptr
+        optWfr = c_null_ptr
+        if (c_associated(wizDlg)) call gtk_window_destroy(wizDlg)
     end subroutine
 
     subroutine initConstraintColInfo()
@@ -1354,7 +1503,7 @@ module optimizer_ui
 
             type(c_ptr) :: toolBox ! Output
             type(c_ptr), dimension(2) :: btns
-            type(c_ptr) :: theme
+            type(c_ptr) :: theme, wizBtn
             integer :: i
     
 
@@ -1382,6 +1531,13 @@ module optimizer_ui
             end do          
             call g_signal_connect(btns(1), 'clicked'//c_null_char, c_funloc(updateConstraints), cv)
             call g_signal_connect(btns(2), 'clicked'//c_null_char, c_funloc(helpWindow), c_null_ptr)
+            ! OPD terms on a polar pupil grid (OPDGRID)
+            wizBtn = gtk_button_new_with_label("Wavefront Wizard..."//c_null_char)
+            call gtk_widget_set_tooltip_text(wizBtn, &
+                & "Fill the merit function with OPD terms on a polar pupil grid (OPDGRID)"//c_null_char)
+            call gtk_widget_set_valign(wizBtn, GTK_ALIGN_START)
+            call hl_gtk_box_pack(toolBox, wizBtn)
+            call g_signal_connect(wizBtn, 'clicked'//c_null_char, c_funloc(wiz_open), c_null_ptr)
 
         end subroutine
 

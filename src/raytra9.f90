@@ -3274,6 +3274,7 @@ SUBROUTINE FANS
 !
    real(real64) COSARG,XTEMP,YTEMP,TEMP1,TEMP2,TEMP3,TEMP4,LOWERL,DELTA,OFFSET,FW4,XI,XX,YY,LLR,MMR,NNR,LLP,MMP,NNP,LPWP1,LPWP2,LCW,LSWP1,LSWP2,XXDIF,YYDIF,OOPD,OPDW,WAV,RRDIF,DIF1,DIF2,DIF3,DIF4,PW11,PW12,PW21,PW22,JA,JB,SW11,SW12,SW21,SW22,LAX,LAY,DX,DY,DTY,DTX
 !
+   LOGICAL OPDOK
    LOGICAL FOBB0 ,FOBB0X,FOBB0Y
 !
    COMMON/FFOOBB/FOBB0,FOBB0X,FOBB0Y
@@ -4007,63 +4008,8 @@ SUBROUTINE FANS
          DXFSET=.FALSE.
          CALL RAYTRA
          F58=0
-         IF(RAYEXT.AND.REFEXT) THEN
-            OOPD=0.0D0
-            RCOR=0.0D0
-            OCOR=0.0D0
-            IF(DABS(surf_thickness(NEWOBJ)).GE.1.0D10) JJ=NEWOBJ+2
-            IF(DABS(surf_thickness(NEWOBJ)).LT.1.0D10) JJ=NEWOBJ+1
-            DO J=JJ,NEWIMG
-               OOPD=OOPD+RAYRAY(7,J)-(REFRY(7,J)*(ldm%getSurfIndex(J-1,INT(WW3))/ldm%getSurfIndex(J-1,INT(LFOB(4)))))
-            END DO
-            IF(sys_mode().EQ.1.0D0.OR.sys_mode().EQ.2.0D0) THEN
-!       MODE FOCAL
-!               RCOR=0.0D0
-!               OCOR=0.0D0
-               CALL FOPD
-!       CALCULATE THEN APPLY ADJUSTMENT FOR THE BEGINNING AND ENDING
-!       REFERENCE SPHERES.
-               OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWOBJ,INT(WW3)))+(RCOR*ldm%getSurfIndex(NEWOBJ,INT(WW3)))
-               RCOR=0.0D0
-               OCOR=0.0D0
-               CENCEN=.FALSE.
-               CALL LOPD
-               OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWIMG-1,INT(WW3)))+(RCOR*ldm%getSurfIndex(NEWIMG-1,INT(WW3)))
-            ELSE
-!       MODE AFOCAL
-!               RCOR=0.0D0
-!               OCOR=0.0D0
-               CALL FOPD
-!       CALCULATE THEN APPLY ADJUSTMENT FOR THE BEGINNING AND ENDING
-!       REFERENCE SPHERES.
-               OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWOBJ,INT(WW3)))+(RCOR*ldm%getSurfIndex(NEWOBJ,INT(WW3)))
-               RCOR=0.0D0
-               OCOR=0.0D0
-               CENCEN=.FALSE.
-               CALL LOPD
-               OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWIMG-1,INT(WW3)))+(RCOR*ldm%getSurfIndex(NEWIMG-1,INT(WW3)))
-            END IF
-            IF(DABS(OOPD).LT.1.0D-15) OOPD=0.0D0
-
-!     CALCULATE LEN IN WAVES AT THE REFERENCE RAY WAVELENGTH
-            IF(FANWAV.GE.1.AND.FANWAV.LE.5) THEN
-               WAV=sys_wavelength(FANWAV)
-            END IF
-            IF(FANWAV.GE.6.AND.FANWAV.LE.10) THEN
-               WAV=sys_wavelength(FANWAV)
-            END IF
-            IF(sys_units().EQ.1.0D0) WAV=WAV*((1.0D-3)/(25.4D0))
-            IF(sys_units().EQ.2.0D0) WAV=WAV*(1.0D-4)
-            IF(sys_units().EQ.3.0D0) WAV=WAV*(1.0D-3)
-            IF(sys_units().EQ.4.0D0) WAV=WAV*(1.0D-6)
-            OOPD=-OOPD
-            IF(REVSTR) OOPD=-OOPD
-            OPDW=OOPD/WAV
-         ELSE
-!     RAY FAILED OR NO REF RAY
-            OOPD=0.0D0
-            OPDW=0.0D0
-         END IF
+         ! OOPD/OPDW are zero when the ray or the chief ray failed
+         CALL RAY_OPD(INT(WW3), FANWAV, OOPD, OPDW, OPDOK)
 !
          IF(RAYCOD(1).EQ.0.0D0) THEN
 !       IF OPD IN WAVES IS LESS THAN 0.0001 WAVES, SET OPDS TO ZERO
@@ -4361,6 +4307,59 @@ SUBROUTINE FANS
 !                        GRASET=.FALSE.
    RETURN
 END
+
+! OPD of the ray just traced (RAYRAY, wavelength IWRAY) against the chief
+! ray of the current field (REFRY, FOB wavelength LFOB(4)): the optical path
+! difference summed surface by surface, corrected for the object (FOPD) and
+! image (LOPD, the RSL reference sphere) reference surfaces.  OOPD in lens
+! units, OPDW in waves of wavelength IWWAV, sign as the fans and RIM WFR
+! report it.  OK is .FALSE. (and both zero) when the ray or the chief ray
+! does not exist.  Shared by the fans' OPD qualifier and the OPD constraint.
+SUBROUTINE RAY_OPD(IWRAY, IWWAV, OOPD, OPDW, OK)
+   use DATLEN
+   use DATMAI
+   use mod_surface, only: surf_thickness
+   use mod_system, only: sys_mode, sys_units, sys_wavelength
+   use mod_lens_data_manager, only: ldm
+   use iso_fortran_env, only: real64
+   IMPLICIT NONE
+   INTEGER, INTENT(IN) :: IWRAY, IWWAV
+   real(real64), INTENT(OUT) :: OOPD, OPDW
+   LOGICAL, INTENT(OUT) :: OK
+   real(real64) :: WAV
+   INTEGER :: J, JJ
+
+   OOPD=0.0D0
+   OPDW=0.0D0
+   OK=(RAYEXT.AND.REFEXT)
+   IF(.NOT.OK) RETURN
+   RCOR=0.0D0
+   OCOR=0.0D0
+   IF(DABS(surf_thickness(NEWOBJ)).GE.1.0D10) JJ=NEWOBJ+2
+   IF(DABS(surf_thickness(NEWOBJ)).LT.1.0D10) JJ=NEWOBJ+1
+   DO J=JJ,NEWIMG
+      OOPD=OOPD+RAYRAY(7,J)-(REFRY(7,J)*(ldm%getSurfIndex(J-1,IWRAY)/ldm%getSurfIndex(J-1,INT(LFOB(4)))))
+   END DO
+!       ADJUSTMENTS FOR THE BEGINNING AND ENDING REFERENCE SPHERES
+!       (FOCAL AND AFOCAL ALIKE; LOPD HANDLES THE AFOCAL FLAT REFERENCE)
+   CALL FOPD
+   OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWOBJ,IWRAY))+(RCOR*ldm%getSurfIndex(NEWOBJ,IWRAY))
+   RCOR=0.0D0
+   OCOR=0.0D0
+   CENCEN=.FALSE.
+   CALL LOPD
+   OOPD=OOPD-(OCOR*ldm%getSurfIndex(NEWIMG-1,IWRAY))+(RCOR*ldm%getSurfIndex(NEWIMG-1,IWRAY))
+   IF(DABS(OOPD).LT.1.0D-15) OOPD=0.0D0
+   WAV=0.0D0
+   IF(IWWAV.GE.1.AND.IWWAV.LE.10) WAV=sys_wavelength(IWWAV)
+   IF(sys_units().EQ.1.0D0) WAV=WAV*((1.0D-3)/(25.4D0))
+   IF(sys_units().EQ.2.0D0) WAV=WAV*(1.0D-4)
+   IF(sys_units().EQ.3.0D0) WAV=WAV*(1.0D-3)
+   IF(sys_units().EQ.4.0D0) WAV=WAV*(1.0D-6)
+   OOPD=-OOPD
+   IF(REVSTR) OOPD=-OOPD
+   IF(WAV.NE.0.0D0) OPDW=OOPD/WAV
+END SUBROUTINE RAY_OPD
 
 ! SUB FANS.FOR
 SUBROUTINE FANSOLD
