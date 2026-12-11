@@ -33,23 +33,38 @@ SUBROUTINE ZMX2PRG
    use codeV_commands, only: resetToNewLensTemplate
    use zoa_ui_callbacks, only: notify_close_all_tabs
    use iso_fortran_env, only: real64
+   use zmx_import, only: zmx_decode_file, zmx_read_lines, zmx_import_variables, &
+   &   zmx_import_fields
+   use zoa_output, only: zoa_emit
    IMPLICIT NONE
 !
    CHARACTER ZMXFILENAME*80,KDPFILENAME*80,ZMX_INPUT_STRING*1024 &
    &,SURFTYPE*8
 !
    CHARACTER TEMPA*1024,TEMPB*1024,CVA*23,THA*23 &
-   &,GLASSA*27,VALA*23,AA23*23,SUMSTRING*1024 &
+   &,GLASSA*60,VALA*23,AA23*23,SUMSTRING*1024 &
    &,TEMPC*1024,BL1024*1024,TIL*1,TEMPER*1024,PREV*80 &
    &,FIELDTYPE*3,CLTYPE*1,COTYPE*1,TEMPCC*1024,TEMPCCC*1024
 
    CHARACTER OUTLYNE2*1024
    character(len=6) :: readformat
-   character(len=1024) :: filePath
+   character(len=1024) :: filePath, srcPath
+   character(len=1024), allocatable :: zlines(:)
+   character(len=:), allocatable :: varNotDone
+   integer :: nzl, nVar
+   logical :: zok
 !
    LOGICAL EXIS37,EXIS38,OPEN37,OPEN38,SEMI,ADD,OLDADD
 !
    LOGICAL ZMXERROR
+!     Enter lens input once: a real Zemax file has VERS before NAME, and a
+!     second LENS inside lens input threw the rest of the file out at the
+!     CMD level (every file with a VERS line imported nothing)
+   LOGICAL LENSOPEN
+!     MACFAIL off while translating: a lens-input error is reported but the
+!     rest of the file still imports (with it on, MACFAL drops to CMD level
+!     and every later line was rejected -- e.g. one zero SAY lost the lens)
+   LOGICAL SAVEMACFAIL
 !     Zemax OBNA (object NA) and FLOA (float by stop size): applied after the
 !     lens is built, as the NAO / FLOAT commands -- they need the object
 !     distance and the stop's clear aperture, which come later in the file
@@ -87,6 +102,7 @@ SUBROUTINE ZMX2PRG
    write(substr, "(I3)") SUB
    readformat = '(A' // substr // ')'
    SURFER=0
+   LENSOPEN=.FALSE.
    HASNAO=.FALSE.
    HASFLOAT=.FALSE.
    PENDNAO=0.0D0
@@ -202,6 +218,13 @@ SUBROUTINE ZMX2PRG
    TEMPB(1:5000)=BL1024
    TEMPC(1:5000)=BL1024
 !
+!     The line reader below takes 8-bit text with numbers of at most 23
+!     characters: read a cleaned copy (UTF-16 decoded -- such a file used to
+!     import nothing -- and long OpticStudio numbers shortened, which were
+!     cut off: a curvature came in 1000 times too big)
+   srcPath = filePath
+   IF(zmx_decode_file(trim(srcPath), trim(writePath)//'zmx_import_decoded.zmx')) &
+   &   filePath = trim(writePath)//'zmx_import_decoded.zmx'
 !     CLOSE IT IF OPEN AND KEEP IT
    CALL CLOSE_FILE(37,1)
    CALL CLOSE_FILE(38,0)
@@ -215,6 +238,8 @@ SUBROUTINE ZMX2PRG
    OPEN(UNIT=38,ACCESS='SEQUENTIAL',BLANK='NULL'&
    &,FORM='FORMATTED',FILE=trim(writePath)//'CONVERT.ERR'&
    &,STATUS='UNKNOWN')
+   SAVEMACFAIL=MACFAILURE
+   MACFAILURE=.FALSE.
    II=1
    ADD=.FALSE.
    OLDADD=.FALSE.
@@ -304,6 +329,7 @@ SUBROUTINE ZMX2PRG
    END DO
    GO TO 78
 75 CONTINUE
+   MACFAILURE=SAVEMACFAIL
    CALL REPORT_ERROR_AND_FAIL(&
    & 'ERROR READING ZEMAX INPUT FILE'//'\n'//&
    & 'NO FILE CONVERSION PERFORMED', 1)
@@ -372,14 +398,17 @@ SUBROUTINE ZMX2PRG
       TEMPCC(1:1024)=TEMPC(I)(1:1024)
       TEMPCCC(1:1024)=TEMPC(I)(1:1024)
       IF(SURFTYPE.EQ.'EVENASPH') THEN
-2054     FORMAT('AD,',D23.15)
-2154     FORMAT('AE,',D23.15)
-2055     FORMAT('AF,',D23.15)
-2056     FORMAT('AG,',D23.15)
-2057     FORMAT('AH,',D23.15)
-2058     FORMAT('AI,',D23.15)
-2059     FORMAT('AJ,',D23.15)
-2060     FORMAT('AK,',D23.15)
+!     Zemax EVENASPH PARM n is the r**(2n) coefficient: PARM 1 = r**2 (KDP
+!     ACK), PARM 2 = r**4 (AD), ... PARM 8 = r**16 (AJ).  (Was shifted one
+!     order up, PARM 1 -> AD; unnoticed because PARM never parsed.)
+2054     FORMAT('ACK,',D23.15)
+2154     FORMAT('AD,',D23.15)
+2055     FORMAT('AE,',D23.15)
+2056     FORMAT('AF,',D23.15)
+2057     FORMAT('AG,',D23.15)
+2058     FORMAT('AH,',D23.15)
+2059     FORMAT('AI,',D23.15)
+2060     FORMAT('AJ,',D23.15)
          IF(TEMPCC(1:4).EQ.'PARM') THEN
             ZMXERROR=.FALSE.
             TEMPCC(1:1024)=TEMPC(I)(1:1024)
@@ -388,6 +417,9 @@ SUBROUTINE ZMX2PRG
                WRITE(38,4001) TEMPCC(1:78)
                GO TO 8888
             END IF
+!     A zero term is no term (writing it would make the surface aspheric,
+!     and ACK 0 warns on every curved surface)
+            IF(VPAR.EQ.0.0D0) GO TO 8888
 !
 !     PROCEED PROCESSING THE PARAMETER INPUT WITH COORDBRK SURFACE
             IF(IPAR.EQ.1) THEN
@@ -456,9 +488,11 @@ SUBROUTINE ZMX2PRG
 2091     FORMAT('GRT,',D23.15)
 2092     FORMAT('GRO,',D23.15)
          IF(TEMPCC(1:4).EQ.'PARM') THEN
-            ZMXERROR=.FALSE.
-            TEMPCC(1:1024)=TEMPC(I)(1:1024)
-            CALL PARAMOUT(IPAR,VPAR,TEMPCC,ZMXERROR)
+            ! PARM import for this surface type is not verified (sign and
+            ! order conventions); PARAMOUT never parsed a PARM line before
+            ! 2026-12-11, so these stay untranslated until they are checked
+            ! (test/KNOWN_ISSUES.md "Zemax import fidelity")
+            ZMXERROR=.TRUE.
             IF(ZMXERROR) THEN
                WRITE(38,4001) TEMPCC(1:78)
                GO TO 8888
@@ -505,7 +539,8 @@ SUBROUTINE ZMX2PRG
       END IF
 !     VERS
       IF(TEMPC(I)(1:4).EQ.'VERS') THEN
-                  CALL KDP_EXEC('LENS')
+         IF(.NOT.LENSOPEN) CALL KDP_EXEC('LENS')
+         LENSOPEN=.TRUE.
 !     SET DEFAULT UNITS TO MM SINCE THAT IS HOW ZEMAX WAKES UP
          SAVE_KDP(1)=SAVEINPT(1)
          INPUT(1:132)=BL1024(1:132)
@@ -517,9 +552,11 @@ SUBROUTINE ZMX2PRG
       END IF
 !     NAME
       IF(TEMPC(I)(1:4).EQ.'NAME') THEN
-         ! Need to enter lens input level.  Put it here for now
-         CALL PROCESKDP('LENS')
-                  CALL KDP_EXEC('LI '//TEMPC(I)(5:80))
+         ! Enter lens input here when there was no VERS line
+         IF(.NOT.LENSOPEN) CALL PROCESKDP('LENS')
+         LENSOPEN=.TRUE.
+         ! (an empty NAME line: a bare LI is an error that ends lens input)
+         IF(LEN_TRIM(TEMPC(I)(5:80)).GT.0) CALL KDP_EXEC('LI '//TEMPC(I)(5:80))
          TEMPC(I)(1:1024)=BL1024(1:1024)
          GO TO 8888
       END IF
@@ -649,219 +686,14 @@ SUBROUTINE ZMX2PRG
          TEMPC(I)(1:1024)=BL1024(1:1024)
          GO TO 8888
       END IF
-      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-      ! Process  XFLN or YFLN
-
-      IF(INDEX(TEMPC(I),'XFLN').GT.0 &
-      &.OR.INDEX(TEMPC(I),'YFLN').GT.0) THEN
-!     MAX FIELD POS CONVERT TO SCY. SCY FANG, SCX AND SCX FANG
-!     BREAK OUT UP TO 25 NUMERIC WORDS AND RETURN THEM RIGHT ADJUSTED
-!     IN THE ARRAY WD WITH 0/1 OCCUPANCY FLAGS IN ARRAY WDEXIS
-!     THEN FILD LARGEST VALUE
-!     AS NEEDED.
-         FIELDTYPE = '   '
-         select case (FLDTYP)
-          case (0) ! Field Angle
-            IF(INDEX(TEMPC(I),'XFLN').GT.0) FIELDTYPE='XAN'
-            IF(INDEX(TEMPC(I),'YFLN').GT.0) FIELDTYPE='YAN'
-          case (1) ! Object Height
-            IF(INDEX(TEMPC(I),'XFLN').GT.0) FIELDTYPE='XOB'
-            IF(INDEX(TEMPC(I),'YFLN').GT.0) FIELDTYPE='YOB'
-          case (2) ! Parax Image Height
-            IF(INDEX(TEMPC(I),'XFLN').GT.0) FIELDTYPE='XIM'
-            IF(INDEX(TEMPC(I),'YFLN').GT.0) FIELDTYPE='YIM'
-          case (3) ! Real Image Height
-            IF(INDEX(TEMPC(I),'XFLN').GT.0) FIELDTYPE='XIR'
-            IF(INDEX(TEMPC(I),'YFLN').GT.0) FIELDTYPE='YIR'
-
-         end select
-
-
-
-!     STRIP OFF 3 CHARACTERS
-         !call OUTKDP("Entering YOB Loop")
-         !call OUTKDP("Fieldtype is "//FIELDTYPE)
-         TEMPC(I)(1:1024)=TEMPC(I)(4:1024)//'   '
-!     STRIP LEADING BLANKS
-         DO J=1,1024
-            IF(TEMPC(I)(1:1).EQ.' ') TEMPC(I)(1:1024)=TEMPC(I)(2:1024)//' '
-         END DO
-         CALL DMULTIPROCESS(WD,WDEXIS,TEMPC(I)(1:1024),25,ZMXERROR)
-         IF(ZMXERROR) THEN
-            PRINT *, "ZMXError triggered?"
-            WRITE(38,4001) TEMPCC(1:78)
-            GO TO 8888
-         END IF
-
-         MAX=-1000.0D0
-         DO J=1,25
-            IF(DABS(WD(J)).GT.MAX) MAX=DABS(WD(J))
-         END DO
-         IF(FIELDTYPE.EQ.'YAN') THEN
-            WRITE(OUTLYNE2,2004) MAX
-
-            SAVE_KDP(1)=SAVEINPT(1)
-            INPUT(1:MIN(SUB,LEN(INPUT)))=OUTLYNE2(1:MIN(SUB,LEN(INPUT)))
-            IF(INPUT(1:20).NE.AA) CALL PROCES
-            REST_KDP(1)=RESTINPT(1)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'XAN') THEN
-            WRITE(OUTLYNE2,2005) MAX
-
-            CALL UPDATECV2INPUTANDPROCESCOMMAND(OUTLYNE2, SUB)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'YOB') THEN
-            !CALL OUTKDP('Really in FIELDTYPE YOB LOOP')
-            WRITE(OUTLYNE2,2006) MAX
-            !CALL OUTKDP(trim(OUTLYNE2))
-
-            CALL UPDATECV2INPUTANDPROCESCOMMAND(OUTLYNE2, SUB)
-
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'XOB') THEN
-            WRITE(OUTLYNE2,2007) MAX
-
-            CALL UPDATECV2INPUTANDPROCESCOMMAND(OUTLYNE2, SUB)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         GO TO 8888
-
-      END IF
-      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-!     XFLD OR YFLD
-      IF(TEMPC(I)(1:4).EQ.'XFLD'&
-      &.OR.TEMPC(I)(1:4).EQ.'YFLD') THEN
-         FIELDTYPE='   '
-         IF(TEMPC(I)(1:4).EQ.'XFLD') THEN
-            IF(FLDTYP.EQ.0) FIELDTYPE='XAN'
-            IF(FLDTYP.EQ.1) FIELDTYPE='XOB'
-            IF(FLDTYP.EQ.2) FIELDTYPE='XIM'
-            IF(FLDTYP.EQ.3) FIELDTYPE='XIR'
-         END IF
-         IF(TEMPC(I)(1:4).EQ.'YFLD') THEN
-            IF(FLDTYP.EQ.0) FIELDTYPE='YAN'
-            IF(FLDTYP.EQ.1) FIELDTYPE='YOB'
-            IF(FLDTYP.EQ.2) FIELDTYPE='YIM'
-            IF(FLDTYP.EQ.3) FIELDTYPE='YIR'
-         END IF
-         CALL ONEBLANK(4,TEMPC(I)(1:1024))
-         IF(FIELDTYPE.EQ.'XAN'.OR.FIELDTYPE.EQ.'YAN'.OR.&
-         &FIELDTYPE.EQ.'XOB'.OR.FIELDTYPE.EQ.'YOB') THEN
-!     STRIP OFF 4 CHARACTERS
-            TEMPC(I)(1:1024)=TEMPC(I)(5:1024)//'    '
-!     STRIP LEADING BLANKS
-            DO J=1,1024
-               IF(TEMPC(I)(1:1).EQ.' ') TEMPC(I)(1:1024)=TEMPC(I)(2:1024)//' '
-            END DO
-            PRINT *, "TEMPC(I) is  ", TEMPC(I)(1:132)
-            ZMXERROR=.FALSE.
-            CALL DMULTIPROCESS(WD,WDEXIS,TEMPC(I)(1:1024),9,ZMXERROR)
-            IF(ZMXERROR) THEN
-               WRITE(38,4001) TEMPCC(1:78)
-               GO TO 8888
-            END IF
-            MAX=-1000.0D0
-            DO J=1,9
-               IF(DABS(WD(J)).GT.MAX) MAX=DABS(WD(J))
-            END DO
-            IF(FIELDTYPE.EQ.'YAN') THEN
-               WRITE(OUTLYNE,2004) MAX
-2004           FORMAT('SCY FANG,',D23.15)
-               SAVE_KDP(1)=SAVEINPT(1)
-               INPUT(1:132)=OUTLYNE(1:132)
-               PRINT *, "SCY ABout to proess ", INPUT(1:132)
-               CALL PROCES
-               REST_KDP(1)=RESTINPT(1)
-               TEMPC(I)(1:1024)=BL1024(1:1024)
-            END IF
-            IF(FIELDTYPE.EQ.'XAN') THEN
-               WRITE(OUTLYNE,2005) MAX
-2005           FORMAT('SCX FANG,',D23.15)
-               SAVE_KDP(1)=SAVEINPT(1)
-               INPUT(1:132)=OUTLYNE(1:132)
-               PRINT *, "SCX ABout to proess ", INPUT(1:132)
-               CALL PROCES
-               REST_KDP(1)=RESTINPT(1)
-               TEMPC(I)(1:1024)=BL1024(1:1024)
-            END IF
-            IF(FIELDTYPE.EQ.'YOB') THEN
-               WRITE(OUTLYNE,2006) MAX
-2006           FORMAT('SCY,',D23.15)
-               SAVE_KDP(1)=SAVEINPT(1)
-               INPUT(1:132)=OUTLYNE(1:132)
-               CALL PROCES
-               REST_KDP(1)=RESTINPT(1)
-               TEMPC(I)(1:1024)=BL1024(1:1024)
-            END IF
-            IF(FIELDTYPE.EQ.'XOB') THEN
-               WRITE(OUTLYNE,2007) MAX
-2007           FORMAT('SCX,',D23.15)
-               SAVE_KDP(1)=SAVEINPT(1)
-               INPUT(1:132)=OUTLYNE(1:132)
-               CALL PROCES
-               REST_KDP(1)=RESTINPT(1)
-               TEMPC(I)(1:1024)=BL1024(1:1024)
-            END IF
-            GO TO 8888
-         END IF
-      END IF
-      IF(FIELDTYPE.EQ.'XIM'.OR.FIELDTYPE.EQ.'YIM') THEN
-!     IMAGE HT SPEC
-!     STRIP OFF 4 CHARACTERS
-         TEMPC(I)(1:1024)=TEMPC(I)(5:1024)//'    '
-!     STRIP LEADING BLANKS
-         DO J=1,1024
-            IF(TEMPC(I)(1:1).EQ.' ') TEMPC(I)(1:1024)=TEMPC(I)(2:1024)//' '
-         END DO
-         ZMXERROR=.FALSE.
-         CALL DMULTIPROCESS(WD,WDEXIS,TEMPC(I)(1:1024),9,ZMXERROR)
-         IF(ZMXERROR) THEN
-            WRITE(38,4001) TEMPCC(1:78)
-            GO TO 8888
-         END IF
-         MAX=-1000.0D0
-         DO J=1,25
-            IF(DABS(WD(J)).GT.MAX) MAX=DABS(WD(J))
-         END DO
-         IF(FIELDTYPE.EQ.'XIM') THEN
-            WRITE(OUTLYNE,4004) MAX
-4004        FORMAT('PXIM,',D23.15)
-            SAVE_KDP(1)=SAVEINPT(1)
-            INPUT(1:132)=OUTLYNE(1:132)
-            CALL PROCES
-            REST_KDP(1)=RESTINPT(1)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'YIM') THEN
-            WRITE(OUTLYNE,4005) MAX
-4005        FORMAT('PYIM,',D23.15)
-            SAVE_KDP(1)=SAVEINPT(1)
-            INPUT(1:132)=OUTLYNE(1:132)
-            CALL PROCES
-            REST_KDP(1)=RESTINPT(1)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'XIR') THEN
-            WRITE(OUTLYNE,4006) MAX
-4006        FORMAT('RXIM,',D23.15)
-            SAVE_KDP(1)=SAVEINPT(1)
-            INPUT(1:132)=OUTLYNE(1:132)
-            CALL PROCES
-            REST_KDP(1)=RESTINPT(1)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
-         IF(FIELDTYPE.EQ.'YIR') THEN
-            WRITE(OUTLYNE,4007) MAX
-4007        FORMAT('RYIM,',D23.15)
-            SAVE_KDP(1)=SAVEINPT(1)
-            INPUT(1:132)=OUTLYNE(1:132)
-            CALL PROCES
-            REST_KDP(1)=RESTINPT(1)
-            TEMPC(I)(1:1024)=BL1024(1:1024)
-         END IF
+!     FIELDS: XFLN/YFLN (and the older XFLD/YFLD) are imported after the lens
+!     is built, as YAN/YOB/YIM/YRI + weights + vignetting (zmx_import_fields).
+!     The translator here only took the largest value, and its image-height
+!     branch fired on every line after the field line (FIELDTYPE stayed set),
+!     sending PYIM for each and wrecking lens input -- the import crashed.
+      IF(TEMPC(I)(1:4).EQ.'XFLN'.OR.TEMPC(I)(1:4).EQ.'YFLN'.OR.&
+      &TEMPC(I)(1:4).EQ.'XFLD'.OR.TEMPC(I)(1:4).EQ.'YFLD') THEN
+         TEMPC(I)(1:1024)=BL1024(1:1024)
          GO TO 8888
       END IF
 !     WAVL
@@ -971,17 +803,23 @@ SUBROUTINE ZMX2PRG
       END IF
 !     UNIT
       IF(TEMPC(I)(1:4).EQ.'UNIT') THEN
-         IF(INDEX(TEMPC(I)(5:1024),'MM').GT.0) THEN
-                        CALL KDP_EXEC('UNITS MM')
-         ELSEIF(INDEX(TEMPC(I)(5:1024),'M ').GT.0) THEN
-                        CALL KDP_EXEC('UNITS M')
-         END IF
-         IF(INDEX(TEMPC(I)(5:1024),'CM').GT.0) THEN
-                        CALL KDP_EXEC('UNITS CM')
-         END IF
-         IF(INDEX(TEMPC(I)(5:1024),'IN').GT.0) THEN
-                        CALL KDP_EXEC('UNITS IN')
-         END IF
+!     Only the first word is the lens unit: OpticStudio writes
+!     UNIT MM X W X CM MR CPMM (source, analysis ... units follow), and
+!     matching 'CM' anywhere on the line imported every such lens in cm
+         TEMPER=TEMPC(I)(5:1024)
+         CALL LEFTJUST(TEMPER)
+         SELECT CASE (TEMPER(1:INDEX(TEMPER,' ')-1))
+         CASE ('MM')
+            CALL KDP_EXEC('UNITS MM')
+         CASE ('CM')
+            CALL KDP_EXEC('UNITS CM')
+         CASE ('IN')
+            CALL KDP_EXEC('UNITS IN')
+         CASE ('METER', 'M')
+            CALL KDP_EXEC('UNITS M')
+         CASE DEFAULT
+            WRITE(38,4001) TEMPCC(1:78)
+         END SELECT
 
 
          GO TO 8888
@@ -1108,7 +946,7 @@ SUBROUTINE ZMX2PRG
 !     GLASS DATA
          IF(GLASSA(1:3).EQ.'   ') GLASSA='AIR                        '
          WRITE(OUTLYNE,2016) GLASSA
-2016     FORMAT(A27)
+2016     FORMAT(A60)
          SAVE_KDP(1)=SAVEINPT(1)
          INPUT(1:132)=OUTLYNE(1:132)
          CALL PROCES
@@ -1149,9 +987,11 @@ SUBROUTINE ZMX2PRG
       IF(SURFTYPE.EQ.'COORDBRK') THEN
 !
          IF(TEMPCC(1:4).EQ.'PARM') THEN
-            ZMXERROR=.FALSE.
-            TEMPCC(1:1024)=TEMPC(I)(1:1024)
-            CALL PARAMOUT(IPAR,VPAR,TEMPCC,ZMXERROR)
+            ! PARM import for this surface type is not verified (sign and
+            ! order conventions); PARAMOUT never parsed a PARM line before
+            ! 2026-12-11, so these stay untranslated until they are checked
+            ! (test/KNOWN_ISSUES.md "Zemax import fidelity")
+            ZMXERROR=.TRUE.
             IF(ZMXERROR) THEN
                WRITE(38,4001) TEMPCC(1:78)
                GO TO 8888
@@ -1210,9 +1050,11 @@ SUBROUTINE ZMX2PRG
       IF(SURFTYPE.EQ.'TILTSURF') THEN
 !
          IF(TEMPCC(1:4).EQ.'PARM') THEN
-            ZMXERROR=.FALSE.
-            TEMPCC(1:1024)=TEMPC(I)(1:1024)
-            CALL PARAMOUT(IPAR,VPAR,TEMPCC,ZMXERROR)
+            ! PARM import for this surface type is not verified (sign and
+            ! order conventions); PARAMOUT never parsed a PARM line before
+            ! 2026-12-11, so these stay untranslated until they are checked
+            ! (test/KNOWN_ISSUES.md "Zemax import fidelity")
+            ZMXERROR=.TRUE.
             IF(ZMXERROR) THEN
                WRITE(38,4001) TEMPCC(1:78)
                GO TO 8888
@@ -1579,6 +1421,22 @@ SUBROUTINE ZMX2PRG
          IF(TEMPER(1:3).NE.'AIR'.AND.TEMPER(1:4).NE.'REFL'.AND.&
          &TEMPER(1:6).NE.'MIRROR')&
          &GLASSA='GLAK '//TEMPER(1:J-1)
+!     GLAS name mode pickup nd vd ...: mode 1 is a model glass, given by
+!     nd and vd -- named like CV2PRG's (G + the 6-digit glass code).  Was
+!     looked up by name in the catalogs and, not found, left at index 1.0
+!     (42% of the .zmx files surveyed use one).
+         block
+            integer :: gmode, gpick, gios
+            real(real64) :: gnd, gvd
+            character(len=24) :: gnds, gvds, gcode
+            read(TEMPER(J:), *, iostat=gios) gmode, gpick, gnd, gvd
+            if (gios == 0 .and. gmode == 1 .and. gnd > 1.0d0 .and. gvd > 0.0d0) then
+               write(gcode, '(I3.3,I3.3)') nint((gnd-1.0d0)*1000.0d0), nint(gvd*10.0d0)
+               write(gnds, '(G0.10)') gnd
+               write(gvds, '(G0.10)') gvd
+               GLASSA='MODEL G'//trim(gcode)//','//trim(adjustl(gnds))//','//trim(adjustl(gvds))
+            end if
+         end block
          TEMPC(I)(1:1024)=BL1024(1:1024)
          GO TO 8888
       ELSE
@@ -1813,6 +1671,7 @@ SUBROUTINE ZMX2PRG
    WRITE(OUTLYNE,2089)
 2089 FORMAT('EOS')
    CALL KDP_EXEC(OUTLYNE(1:132))
+   MACFAILURE=SAVEMACFAIL
    CALL CLOSE_FILE(37,1)
    CALL CLOSE_FILE(38,1)
    DEALLOCATE (TEMPA,TEMPB,TEMPC,STAT=ALLOERR)
@@ -1825,6 +1684,19 @@ SUBROUTINE ZMX2PRG
       CALL PROCESKDP('NAO '//TRIM(NAOSTR))
    END IF
    IF(HASFLOAT) CALL PROCESKDP('FLOAT')
+!     Fields and variables (need the finished lens)
+   call zmx_read_lines(trim(srcPath), zlines, nzl, zok)
+   IF(zok) THEN
+      call zmx_import_fields(zlines, nzl, varNotDone)
+      IF(len(varNotDone).GT.0) call zoa_emit('ZMX2PRG: '//varNotDone, 'red')
+      call zmx_import_variables(zlines, nzl, nVar, varNotDone)
+      IF(nVar.GT.0) THEN
+         WRITE(NAOSTR,'(I0)') nVar
+         call zoa_emit('ZMX2PRG: '//trim(NAOSTR)//' variables imported', 'black')
+      END IF
+      IF(len(varNotDone).GT.0) call zoa_emit( &
+      &   'ZMX2PRG: variables not translated: '//varNotDone, 'red')
+   END IF
    call undo_reset_baseline()
    RETURN
 100 FORMAT(A132)

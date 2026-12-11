@@ -1350,8 +1350,13 @@ contains
         if (tokens(1)(1:1) == 'Y') FLD_COL = Y_COL     ! YAN YOB YIM YRI
         if (tokens(1)(1:1) == 'X') FLD_COL = X_COL     ! XAN XOB XIM XRI
 
-        call sysConfig%setFieldTypeFromString(trim(tokens(1)))
         numFields = numTokens-1
+        ! The field tables hold 10 fields (11 values overran them and crashed)
+        if (numFields > 10) then
+            call zoa_emit("Error:  "//trim(tokens(1))//" takes at most 10 fields", "red")
+            return
+        end if
+        call sysConfig%setFieldTypeFromString(trim(tokens(1)))
         allocate(absFields(numFields))
         do i=1,numFields
             absFields(i) = str2real8(trim(tokens(i+1)))

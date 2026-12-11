@@ -4,3 +4,12 @@ FIR
 ZMX2PRG zoa_doublet.zmx
 SUR SA
 FIR
+! An OpticStudio-style file: UTF-16, a VERS line before an empty NAME, numbers
+! longer than the legacy 23-character fields, a model glass, an even asphere, and variables
+! (curvature, thickness, conic, asphere A; PARM 1 = r**2 has no variable code)
+ZMX2PRG zoa_opticstudio.zmx
+EVA (RDY S1)
+EVA (THI S1)
+EVA (K S2)
+LIS
+VLI

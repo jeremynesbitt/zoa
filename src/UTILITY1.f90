@@ -1197,54 +1197,23 @@ SUBROUTINE OUTPUT
    RETURN
 END
 SUBROUTINE PARAMOUT(IPAR,VPAR,TEMPCC,ZMXERROR)
-   use DATMAI
+!     A Zemax "PARM n value" line: the parameter number n and its value.
+!     (The old version stripped the non-blank characters instead of the
+!     blanks and never returned the value, so no PARM line ever imported.)
    use iso_fortran_env, only: real64
    IMPLICIT NONE
-   INTEGER IPAR,J
-   real(real64) VPAR,VALV
+   INTEGER IPAR,K,IOS
+   real(real64) VPAR
    LOGICAL ZMXERROR
-   CHARACTER TEMPCC*1024,TEMPER*1024,VALA*23,AA23*23
-   AA23='                       '
-!******************************************************************************
-!     PARAMETERS
-!     PULL OUT PARAMETER NUMBER
-   TEMPER=TEMPCC(4:1024)//'    '
-!
-!     STRIP UP TO 10 LEFT BLANKS
-   DO J=1,10
-      IF(TEMPER(1:1).NE.' ') THEN
-         TEMPER(1:1024)=TEMPER(2:1024)//' '
-      ELSE
-      END IF
-   END DO
-!     FIND BLANK AT END OF PARAMETER NUMBER
-   J=1
-   DO WHILE (TEMPER(J:J).NE.' ')
-      J=J+1
-   END DO
-!     J REPRESENTS A BLANK TO THE RIGHT OF THE PARAMETER VALUE
-   VALA=AA23
-   VALA=TEMPER(1:J-1)
-   CALL RIGHTJUST(VALA)
-   CALL ATOIZMX(VALA,IPAR,ZMXERROR)
-   IF(ZMXERROR) RETURN
-!     IVAL IS PARAMETER NUMBER, NOW STRIP OUT PARAMETER VALUE
-!
-!     STRIP UP TO 10 LEFT BLANKS
-   DO J=1,10
-      IF(TEMPER(1:1).NE.' ') THEN
-         TEMPER(1:1024)=TEMPER(2:1024)//' '
-      ELSE
-      END IF
-   END DO
-   VALA=TEMPER(1:23)
-   CALL RIGHTJUST(VALA)
-   CALL ATODZMX(VALA,VALV,ZMXERROR)
-   IF(ZMXERROR) RETURN
-!     VALV IS PARAMETER VALUE
-!                  FINISHED BREAKING OUT PARAMETER NUMBER AND VALUES
-!******************************************************************************
-   RETURN
+   CHARACTER TEMPCC*1024
+   ZMXERROR=.FALSE.
+   K=INDEX(TEMPCC,'PARM')
+   IF(K.EQ.0) THEN
+      ZMXERROR=.TRUE.
+      RETURN
+   END IF
+   READ(TEMPCC(K+4:),*,IOSTAT=IOS) IPAR,VPAR
+   IF(IOS.NE.0) ZMXERROR=.TRUE.
 END
 ! SUB WWORD.FOR
 SUBROUTINE WWORD

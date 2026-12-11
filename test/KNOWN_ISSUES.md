@@ -1154,3 +1154,40 @@ tokens).  Two follow-ups were deferred:
 - **CV2PRG / ZMX2PRG file names are limited to 80 characters**
   (`CVFILENAME*80`, `ZMXFILENAME*80`, `KDPFILENAME*80`).  A longer path is
   truncated and reported as not found.  Widen to 1024 as part of the move above.
+
+## Zemax import fidelity: what ZMX2PRG still drops (2026-12-11)
+
+Found while making `.zmx` import usable for merit-function translation
+(phase 0 of the Zemax merit import).  Fixed on 2026-12-11:
+- files with a `VERS` line, which imported nothing;
+- UTF-16 files, which imported nothing;
+- 24-character numbers cut off, which gave curvatures 1000 times too big;
+- `UNIT MM … CM …` imported as cm;
+- `PARM` never parsed (even aspheres);
+- the asphere order shifted by one;
+- fields reduced to the maximum only, with a crash for image-height fields;
+- model glasses imported as index 1.0;
+- one lens-input error dropping the rest of the file;
+- variables ignored.
+
+Spot check: 16 of 23 sample files with an EFFL operand import within 0.5% of
+that target.
+
+Still not imported.  These are written to CONVERT.ERR, not reported on screen:
+- **Coordinate breaks / TILTSURF / DGRATING `PARM`s.**  Coordinate breaks
+  are common (206 COORDBRK surfaces in the sample of 1082 files).  PARAMOUT
+  never worked before, so the old mapping (PARM 1/2 to XD/YD, 3/4/5 to
+  ALPHA/BETA/GAMMA) was never exercised.  It needs a sign and order check
+  (PARM 6 = order) against Zemax before it is switched on.
+- **Other surface types:** XOSPHERE/XASPHERE, ODDASPHE, TOROIDAL, PARAXIAL,
+  SZERNSAG, XPOLYNOM.  They come in as standard surfaces.
+- **Glass pickups, offsets and substitutes** (GLAS mode ≥ 2).  Also catalog
+  names that are six-digit codes from a catalog that isn't installed.
+- **Rotated vignetting** (`VANN`) is reported but not imported.
+- **Multi-configuration (`MNUM`/MCE rows).**  This is the next phase 0 item.
+- **Line limits.**  ZMX2PRG still reads 132 characters per line and at most
+  5000 lines.  It only gets the cleaned copy from `zmx_decode_file`.
+
+Open question: report a one-line summary of untranslated keywords on screen
+instead of only in CONVERT.ERR?  That changes import output, so it needs a
+decision first.

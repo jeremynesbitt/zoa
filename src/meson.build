@@ -273,6 +273,7 @@ srcs += files(
   'WAVSPOT7.f90',
   'WAVSPOT8.f90',
   'ZMX2PRG.f90',
+  'zmx-import.f90',
   'zoa-headless-init.f90',
   'zoa-test-capture.f90',
   'zoa-plot-output.f90'
