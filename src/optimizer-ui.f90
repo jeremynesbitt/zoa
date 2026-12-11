@@ -932,12 +932,14 @@ module optimizer_ui
 
     end subroutine
 
-    ! Role names indexed by ID_ROLE_OBJECTIVE / ID_ROLE_CONSTRAINT
+    ! Role names indexed by ID_ROLE_OBJECTIVE / ID_ROLE_CONSTRAINT /
+    ! ID_ROLE_DISPLAY (CODE V DSP: shown, never optimized)
     function gatherRoleNames() result(strNameList)
-        character(len=10), dimension(2) :: strNameList
+        character(len=10), dimension(3) :: strNameList
 
         strNameList(ID_ROLE_OBJECTIVE)  = 'Operand'
         strNameList(ID_ROLE_CONSTRAINT) = 'Constraint'
+        strNameList(ID_ROLE_DISPLAY)    = 'Display'
 
     end function
 
@@ -1256,10 +1258,11 @@ module optimizer_ui
                         call setDropDownByString(label, colName)
                     case (ID_CONSTRAINT_ROLE_COL)
                         block
-                            character(len=10), dimension(2) :: roleNames
+                            character(len=10), dimension(3) :: roleNames
                             tmpInt = constraintColInfo(ID_COL)%getFunc_int(item)
                             roleNames = gatherRoleNames()
-                            if (tmpInt == ID_ROLE_OBJECTIVE .OR. tmpInt == ID_ROLE_CONSTRAINT) then
+                            if (tmpInt == ID_ROLE_OBJECTIVE .OR. tmpInt == ID_ROLE_CONSTRAINT .OR. &
+                            &   tmpInt == ID_ROLE_DISPLAY) then
                                 call setDropDownByString(label, trim(roleNames(tmpInt)))
                             else
                                 ! Blank row: default new entries to Constraint
@@ -1720,7 +1723,7 @@ module optimizer_ui
             character(len=240) :: nameStr, targStr, weightStr
             character(len=240) :: parStr(MERIT_NPAR)
             integer :: jp
-            character(len=10), dimension(2) :: roleNames
+            character(len=10), dimension(3) :: roleNames
             character(len=1) :: conStr
             type(c_ptr) :: item
             integer :: conType, role
@@ -1737,7 +1740,8 @@ module optimizer_ui
             weightStr = getColValueAsStr(item, constraintColInfo(ID_CONSTRAINT_WEIGHT_COL))
             role      = constraint_item_get_role(item)
             conType   = constraint_item_get_contype(item)
-            if (role /= ID_ROLE_OBJECTIVE .AND. role /= ID_ROLE_CONSTRAINT) role = ID_ROLE_CONSTRAINT
+            if (role /= ID_ROLE_OBJECTIVE .AND. role /= ID_ROLE_CONSTRAINT .AND. &
+            &   role /= ID_ROLE_DISPLAY) role = ID_ROLE_CONSTRAINT
 
             select case (col)
             case (ID_CONSTRAINT_NAME_COL)
@@ -1746,6 +1750,8 @@ module optimizer_ui
                 roleNames = gatherRoleNames()
                 if (colText == trim(roleNames(ID_ROLE_OBJECTIVE))) then
                     role = ID_ROLE_OBJECTIVE
+                else if (colText == trim(roleNames(ID_ROLE_DISPLAY))) then
+                    role = ID_ROLE_DISPLAY
                 else
                     role = ID_ROLE_CONSTRAINT
                 end if
@@ -1778,6 +1784,8 @@ module optimizer_ui
                     conStr = '='
                 end select
                 outStr = trim(nameStr)//' '//conStr//' '//trim(targStr)
+            else if (role == ID_ROLE_DISPLAY) then
+                outStr = 'DSP '//trim(nameStr)
             else
                 outStr = trim(nameStr)//' '//trim(targStr)//' '//trim(weightStr)
             end if

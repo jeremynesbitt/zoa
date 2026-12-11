@@ -298,6 +298,9 @@ module codeV_commands
    module subroutine opdGridWizard(iptStr)
    character(len=*) :: iptStr
    end subroutine opdGridWizard
+   module subroutine displayOperand(iptStr)
+   character(len=*) :: iptStr
+   end subroutine displayOperand
    module subroutine fieSetOption(iptStr)
    character(len=*) :: iptStr
    end subroutine fieSetOption
@@ -1333,6 +1336,7 @@ module codeV_commands
             case ('ENT'); call definePupilPoint(currentCommand); boolResult = .TRUE.; return
             case ('ABR'); call addAberrationTerms(currentCommand); boolResult = .TRUE.; return
             case ('OPDGRID'); call opdGridWizard(currentCommand); boolResult = .TRUE.; return
+            case ('DSP'); call displayOperand(currentCommand); boolResult = .TRUE.; return
             end select
         end if
         ! AUT / TAR (a saved merit block): INT Y|N, interactive optimization

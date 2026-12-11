@@ -39,9 +39,9 @@
 
 #CMD AOI
 #ALS AOI
-#SYN AOI Sk [Ri] [Fk] = v | AOI Sk [Ri] [Fk] v [w]
+#SYN AOI Sk [Ri|Ei] [Fk|Hx Hy] = v | AOI Sk [Ri|Ei] [Fk|Hx Hy] v [w]
 #CAT Optimization
-#DES Angle of incidence (deg) of reference ray Ri (default R1) of field k (default F1) at Sk. AOR: angle of refraction.
+#DES Angle of incidence (deg) of reference ray Ri (default R1) or pupil point Ei (ENT) of field k (default F1) at Sk. AOR: angle of refraction.  Hx<v> Hy<v> (Zoa extension) in place of Fk: a relative field point, -1..1 of the largest X and Y field as RSI's thXR thYR (a missing one is 0; vignetting interpolated between the defined fields).
 
 #CMD APE
 #ALS APE
@@ -276,6 +276,12 @@
 #SYN DRAWSI Sk
 #CAT Plot Settings
 #DES Set the first surface drawn in the lens view.
+
+#CMD DSP
+#ALS DSP
+#SYN DSP name [qualifiers]
+#CAT Optimization
+#DES AUT / TAR / UPD CON: display only (CODE V) -- the operand, with its qualifiers as in a constraint (DSP EFY S2..5, DSP Y S4 R2 F3, an @NAME), is evaluated and listed with the constraints each cycle but is never part of the error function or a constraint.
 
 #CMD DST
 #ALS DST
@@ -807,9 +813,9 @@
 
 #CMD OPD
 #ALS OPD
-#SYN OPD [Ri|Ei] [Fk] [Wm] = v | OPD [Ri|Ei] [Fk] [Wm] v [w]
+#SYN OPD [Ri|Ei] [Fk|Hx Hy] [Wm] = v | OPD [Ri|Ei] [Fk|Hx Hy] [Wm] v [w]
 #CAT Optimization
-#DES Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.
+#DES Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.  Hx<v> Hy<v> in place of Fk: a relative field point (see AOI).
 
 #CMD OPDGRID
 #ALS OPDGRID
@@ -1446,6 +1452,12 @@
 #SYN XOFF X
 #CAT Analysis
 #DES Set the chief-ray X offset for the wavefront calculation.
+
+#CMD Y
+#ALS L M N SRL SRM SRN X Y Z
+#SYN Y [Sk] [Ri|Ei] [Fk|Hx Hy] [Wm] = v | Y [Sk] [Ri|Ei] [Fk|Hx Hy] [Wm] v [w]
+#CAT Optimization
+#DES Real ray data at Sk (default the image surface): X Y Z coordinates, L M N direction cosines after Sk, SRL SRM SRN surface normal, all in Sk's local coordinates.  The ray: reference ray Ri (R1 chief, R2..R5 the vignetted edges, R6..R9 user rays from RAY) or pupil point Ei (ENT Ei [VIG] x y), of field Fk (default F1) or field point Hx<v> Hy<v> (see AOI), at wavelength Wm (default the reference).
 
 #CMD YAN
 #ALS YAN

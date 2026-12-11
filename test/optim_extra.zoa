@@ -533,3 +533,53 @@ EFL = 50
 MXC 4
 GO
 EVA EFL
+! Field points Hx Hy (Zoa extension, -1..1 of the largest X / Y field): at a
+! defined field's coordinates they equal that field's value; AOI traces its
+! ray there; errors for operands without them, with Fk, with R6..R9, and Hx
+! on a lens without an X field
+LEN NEW
+RES osdtriplet
+YAN 0 14 20
+XAN 0 0 5
+EVA Y S4 F2 R2
+EVA Y S4 Hx0 Hy0.7 R2
+EVA AOI S3 F3 R3
+EVA AOI S3 Hx1 Hy1 R3
+EVA OPD F2 R2
+EVA OPD Hy0.7 R2
+EVA X SI Hx1 Hy1
+EVA X SI F3
+EVA Y S4 Hy0.85 R2
+EVA DIY Hy0.7
+EVA Y S4 F2 Hy0.7
+EVA Y SI Hy0.7 R6
+XAN 0 0 0
+EVA X SI Hx1
+! saved and restored with full precision
+CCY S2 0
+TAR
+Y S4 Hx0 Hy0.7 R2 = 4.2
+OPD Hy0.333333333333 R2 0 0.5
+AOI S3 Hy1 R3 < 50
+GO
+SAV hfield
+RES hfield
+LCON
+! DSP (CODE V): display-only entries -- listed and reported every cycle, never
+! in the error function (CDV still runs: there is no objective term) or a
+! constraint; saved as DSP lines
+LEN NEW
+RES osdtriplet
+CCY S2 0
+AUT
+EFL = 51
+DSP EFY S2..3
+DSP Y S4 Hy0.7 R2
+DSP EFL 50
+DSP FOO
+LCON
+MXC 2
+GO
+SAV dsptest
+RES dsptest
+LCON

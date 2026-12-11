@@ -117,7 +117,7 @@ Most original KDP commands still work — see the original manual.
 | Parameter | Description |
 | --------- | ----------- |
 | ABR [Fi..j] Ei..j\|Ri..j [Wi..j] OPD [weight [target]] | AUT: user-defined error function terms (CODE V ERR USR) -- one OPD term (target, default 0; weight, default 1) for every field (default all with a weight), pupil point Ei (ENT) or reference ray Ri, and wavelength (default all with a weight).  The terms are added to the merit list one by one, as OPD Ei Fk Wm.  Only the OPD item is supported. |
-| AOI Sk [Ri] [Fk] = v \| AOI Sk [Ri] [Fk] v [w] | Angle of incidence (deg) of reference ray Ri (default R1) of field k (default F1) at Sk. AOR: angle of refraction. |
+| AOI Sk [Ri\|Ei] [Fk\|Hx Hy] = v \| AOI Sk [Ri\|Ei] [Fk\|Hx Hy] v [w] | Angle of incidence (deg) of reference ray Ri (default R1) or pupil point Ei (ENT) of field k (default F1) at Sk. AOR: angle of refraction.  Hx<v> Hy<v> (Zoa extension) in place of Fk: a relative field point, -1..1 of the largest X and Y field as RSI's thXR thYR (a missing one is 0; vignetting interpolated between the defined fields). |
 | AST3 = v \| AST3 v [w] | Third-order astigmatism sum merit entry (the AST3 SUM shown by THO). |
 | ATC Sk = v \| ATC Sk v [w] | Center thickness after Sk divided by the diameter. |
 | ATE Sk = v \| ATE Sk v [w] | Edge thickness after Sk divided by the diameter. |
@@ -130,6 +130,7 @@ Most original KDP commands still work — see the original manual.
 | DCON n | Delete constraint/operand number n. |
 | DEL pupil_increment | AUT: the CDV ray grid spacing in pupil fractions (default 0.385, or 0.22 when the lens has aspheric surfaces).  DEL 0 restores it. |
 | DIY [Fk] = v \| DIY [Fk] v [w] | Distortion fraction (0.05 = 5%) of field k, Y coordinate (default the last field). DIX for X. |
+| DSP name [qualifiers] | AUT / TAR / UPD CON: display only (CODE V) -- the operand, with its qualifiers as in a constraint (DSP EFY S2..5, DSP Y S4 R2 F3, an @NAME), is evaluated and listed with the constraints each cycle but is never part of the error function or a constraint. |
 | EFL = v \| EFL v [w] | Effective focal length merit entry (constraint with =, or operand with target v, weight w). |
 | EFX [Si..j] = v \| EFX [Si..j] v [w] | Effective focal length in the X-Z plane (equal to EFY: torics are not traced). |
 | EFY [Si..j] = v \| EFY [Si..j] v [w] | Effective focal length of the system or of surfaces Si..j (Y-Z plane). |
@@ -165,7 +166,7 @@ Most original KDP commands still work — see the original manual.
 | MXT X | Set the maximum element center thickness (general constraint, inside AUT). |
 | OAL [Si..j] = v \| OAL [Si..j] v [w] | Distance from Si to Sj (thicknesses Si..j-1; default S1 to the last surface before the image). |
 | OBS fraction | AUT: CDV leaves out rays inside this fraction of the pupil radius (a central obscuration; default 0). |
-| OPD [Ri\|Ei] [Fk] [Wm] = v \| OPD [Ri\|Ei] [Fk] [Wm] v [w] | Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID. |
+| OPD [Ri\|Ei] [Fk\|Hx Hy] [Wm] = v \| OPD [Ri\|Ei] [Fk\|Hx Hy] [Wm] v [w] | Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.  Hx<v> Hy<v> in place of Fk: a relative field point (see AOI). |
 | OPDGRID rings arms [SYM Y\|N] [WT w] | AUT: wavefront wizard (Zoa; like OpticStudio's optimization wizard) -- fills the merit list with OPD terms on a polar pupil grid, Gaussian quadrature in radius (rings, 1..20) and evenly spaced arms (1..72) from +Y, for every field and wavelength with a weight.  Points are ENT E1..En VIG (the vignetted pupil); each term is OPD Ek Fj Wm 0 weight, the weights (quadrature x field x wavelength weights, times w, default 1) summing to w, so the error function is w x the mean square OPD (waves^2).  SYM Y samples only the +X half pupil (default: Y when no X field and no tilt or decenter).  Replaces the pupil points and the OPD Ei terms of an earlier OPDGRID or ABR. |
 | PTB = v \| PTB v [w] | Petzval-blur merit entry. |
 | PTZ = v \| PTZ v [w] | Petzval-curvature merit entry (1/R of the Petzval surface, lens units^-1). |
@@ -190,6 +191,7 @@ Most original KDP commands still work — see the original manual.
 | WTA weight | AUT: CDV aperture weighting, w = 1 - WTA*rho^2 (default 0.5: the rim counts half as much as the centre; 0 weights all rays equally). |
 | WTC weight | AUT: put the preceding = constraint into the error function with this weight instead of solving it exactly. |
 | XDC\|YDC\|ZDC\|ADC\|BDC\|CDC\|XOC\|YOC\|ZOC Sk\|Si..j 0\|100 | Vary (0) or freeze (100) the decenter (XDC/YDC/ZDC), tilt (ADC/BDC/CDC) or tilt pivot point (XOC/YOC/ZOC) of surface Sk in AUT. |
+| Y [Sk] [Ri\|Ei] [Fk\|Hx Hy] [Wm] = v \| Y [Sk] [Ri\|Ei] [Fk\|Hx Hy] [Wm] v [w] | Real ray data at Sk (default the image surface): X Y Z coordinates, L M N direction cosines after Sk, SRL SRM SRN surface normal, all in Sk's local coordinates.  The ray: reference ray Ri (R1 chief, R2..R5 the vignetted edges, R6..R9 user rays from RAY) or pupil point Ei (ENT Ei [VIG] x y), of field Fk (default F1) or field point Hx<v> Hy<v> (see AOI), at wavelength Wm (default the reference). |
 | YCN [Fk] [Wm] = v \| YCN [Fk] [Wm] v [w] | Y centroid of the spot of field k (default F1) at wavelength m. XCN for X. |
 
 ## Analysis

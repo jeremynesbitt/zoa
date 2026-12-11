@@ -29,7 +29,12 @@ module optim_types
         ! Pupil point Ei (CODE V ENT Ei x y; 0 = none) -- OPD at an entered
         ! point instead of a reference ray
         integer :: iE = 0
-        real(long) :: px = 0.0_long, py = 0.0_long, hx = 0.0_long, hy = 0.0_long
+        real(long) :: px = 0.0_long, py = 0.0_long
+        ! A relative field point Hx Hy (Zoa extension; -1..1 of the largest X
+        ! and Y field, as RSI's thXR thYR) in place of a field number Fk --
+        ! used when hasH.  For the ray operands (X..SRN, OPD, AOI/AOR).
+        logical :: hasH = .false.
+        real(long) :: hx = 0.0_long, hy = 0.0_long
         ! an = constraint WTC moved into the CODE V error function (it stays
         ! part of CDV, and is saved as "NAME = targ" + "WTC weight")
         logical :: fromWTC = .false.
@@ -489,7 +494,7 @@ module optim_types
     ! Add (or update, via idxToUpdate) a merit entry.  role selects objective
     ! term vs constraint; conType/weight apply to the matching role only.
     subroutine addMeritEntry(name, role, targ, conType, weight, idxToUpdate, iS, iW, iZ, &
-    &                        iS2, iW2, iF, iR, mec, iE)
+    &                        iS2, iW2, iF, iR, mec, iE, hasH, hx, hy)
         character(len=*) :: name
         integer, intent(in) :: role
         real(long), intent(in) :: targ
@@ -499,6 +504,8 @@ module optim_types
         integer, intent(in), optional :: iS, iW, iZ  ! surface / wavelength / zoom
         integer, intent(in), optional :: iS2, iW2, iF, iR, iE
         logical, intent(in), optional :: mec
+        logical, intent(in), optional :: hasH
+        real(long), intent(in), optional :: hx, hy
         integer :: idx, ii, k
         type(merit_entry) :: e
         character(len=12) :: cap
@@ -523,6 +530,9 @@ module optim_types
         if (present(iR))  e%iR  = iR
         if (present(iE))  e%iE  = iE
         if (present(mec)) e%mec = mec
+        if (present(hasH)) e%hasH = hasH
+        if (present(hx)) e%hx = hx
+        if (present(hy)) e%hy = hy
 
         ii = 0
         if (present(idxToUpdate)) then
@@ -567,10 +577,11 @@ module optim_types
         sameMeritEntry = trim(a%name) == trim(b%name) .and. &
         &   ((a%role == ID_ROLE_CONSTRAINT .or. a%fromWTC) .eqv. &
         &    (b%role == ID_ROLE_CONSTRAINT .or. b%fromWTC)) .and. a%conType == b%conType .and. &
+        &   ((a%role == ID_ROLE_DISPLAY) .eqv. (b%role == ID_ROLE_DISPLAY)) .and. &
         &   a%iS == b%iS .and. a%iW == b%iW .and. a%iZ == b%iZ .and. a%iS2 == b%iS2 .and. &
         &   a%iW2 == b%iW2 .and. a%iF == b%iF .and. a%iR == b%iR .and. a%iE == b%iE .and. &
         &   a%density == b%density .and. a%px == b%px .and. a%py == b%py .and. &
-        &   a%hx == b%hx .and. a%hy == b%hy .and. (a%mec .eqv. b%mec)
+        &   (a%hasH .eqv. b%hasH) .and. a%hx == b%hx .and. a%hy == b%hy .and. (a%mec .eqv. b%mec)
     end function
 
     ! Name as shown in LCON / the optimization report: the 4-wide name column,
@@ -578,7 +589,7 @@ module optim_types
     function meritNameField(e) result(f)
         type(merit_entry), intent(in) :: e
         character(len=:), allocatable :: f
-        character(len=24) :: q
+        character(len=80) :: q
         q = meritQualText(e)
         if (len_trim(q) == 0) then
             ! padded to the old 4-character field, so listings line up as before
@@ -637,8 +648,8 @@ module optim_types
         case ('AX', 'LAT');                   lay = 'GWV'
         case ('DIX', 'DIY');                  lay = 'F'
         case ('XCN', 'YCN');                  lay = 'FW'
-        case ('AOI', 'AOR');                  lay = 'SRF'
-        case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN'); lay = 'SRFW'
+        case ('AOI', 'AOR');                  lay = 'SRFE'
+        case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN'); lay = 'SRFWE'
         case ('OPD');                         lay = 'RFWE'
         end select
     end function
@@ -659,7 +670,7 @@ module optim_types
         use type_utils, only: int2str
         type(merit_entry), intent(in) :: e
         integer, intent(in) :: j
-        character(len=16) :: t
+        character(len=48) :: t
         character(len=MERIT_NPAR) :: lay
         t = ''
         lay = meritQualLayout(trim(e%name))
@@ -671,11 +682,36 @@ module optim_types
             if (e%iS >= 0 .and. e%iS2 >= 0) t = trim(t)//'..'//trim(int2str(e%iS2))
         case ('W'); if (e%iW > 0)  t = int2str(e%iW)
         case ('V'); if (e%iW2 > 0) t = int2str(e%iW2)
-        case ('F'); if (e%iF > 0)  t = int2str(e%iF)
+        case ('F')
+            if (e%hasH) then
+                t = trim(fieldPointText(e))
+            else if (e%iF > 0) then
+                t = int2str(e%iF)
+            end if
         case ('R'); if (e%iR > 0)  t = int2str(e%iR)
         case ('Z'); if (e%iZ > 0)  t = int2str(e%iZ)
         case ('E'); if (e%iE > 0)  t = int2str(e%iE)
         case ('M'); if (e%mec) t = 'MEC'
+        end select
+    end function
+
+    ! "Hx<v> Hy<v>" for a field-point qualifier (exact: it is saved)
+    function fieldPointText(e) result(t)
+        use type_utils, only: compactReal
+        type(merit_entry), intent(in) :: e
+        character(len=48) :: t
+        t = 'Hx'//trim(compactReal(e%hx, 15))//' Hy'//trim(compactReal(e%hy, 15))
+    end function
+
+    ! Operands that take a field point (Hx Hy) in place of Fk: the ones that
+    ! trace their ray at the field (the others read per-field stores)
+    logical function meritTakesFieldPoint(name)
+        character(len=*), intent(in) :: name
+        select case (trim(name))
+        case ('X', 'Y', 'Z', 'L', 'M', 'N', 'SRL', 'SRM', 'SRN', 'OPD', 'AOI', 'AOR')
+            meritTakesFieldPoint = .true.
+        case default
+            meritTakesFieldPoint = .false.
         end select
     end function
 
@@ -687,7 +723,7 @@ module optim_types
     function meritQualFromParams(name, pars) result(q)
         character(len=*), intent(in) :: name
         character(len=*), intent(in) :: pars(:)
-        character(len=60) :: q
+        character(len=120) :: q
         character(len=MERIT_NPAR) :: lay
         character(len=40) :: p
         character(len=1) :: letter
@@ -703,6 +739,11 @@ module optim_types
                 case ('MEC', 'mec', 'Mec', 'Y', 'y', 'YES', 'yes', 'Yes')
                     q = trim(q)//' MEC'
                 end select
+                cycle
+            end if
+            ! the field cell may hold a field point: "Hx0 Hy0.7"
+            if (lay(j:j) == 'F' .and. (p(1:1) == 'H' .or. p(1:1) == 'h')) then
+                q = trim(q)//' '//trim(p)
                 cycle
             end if
             select case (lay(j:j))
@@ -725,7 +766,7 @@ module optim_types
     function meritQualText(e) result(q)
         use type_utils, only: int2str
         type(merit_entry), intent(in) :: e
-        character(len=24) :: q
+        character(len=80) :: q
         character(len=MERIT_NPAR) :: lay
         integer :: j
         q = ''
@@ -738,7 +779,12 @@ module optim_types
                 &  q = trim(q)//'..'//trim(int2str(e%iS2))
             case ('W'); if (e%iW > 0)  q = trim(q)//' W'//trim(int2str(e%iW))
             case ('V'); if (e%iW2 > 0) q = trim(q)//' W'//trim(int2str(e%iW2))
-            case ('F'); if (e%iF > 0)  q = trim(q)//' F'//trim(int2str(e%iF))
+            case ('F')
+                if (e%hasH) then
+                    q = trim(q)//' '//trim(fieldPointText(e))
+                else if (e%iF > 0) then
+                    q = trim(q)//' F'//trim(int2str(e%iF))
+                end if
             case ('R'); if (e%iR > 0)  q = trim(q)//' R'//trim(int2str(e%iR))
             case ('Z'); if (e%iZ > 0)  q = trim(q)//' Z'//trim(int2str(e%iZ))
             case ('E'); if (e%iE > 0)  q = trim(q)//' E'//trim(int2str(e%iE))
@@ -760,13 +806,16 @@ module optim_types
     end subroutine
 
     ! Back-compat wrapper: add/update a constraint from its CLI spelling.
-    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR, mec, iE)
+    subroutine addConstraint(name, val, strType, idxToUpdate, iS, iW, iZ, iS2, iW2, iF, iR, mec, iE, &
+    &                        hasH, hx, hy)
         character(len=*) :: name
         real(long) :: val
         character(len=1) :: strType ! Either >, < =
         integer, optional :: idxToUpdate
         integer, intent(in), optional :: iS, iW, iZ, iS2, iW2, iF, iR, iE
         logical, intent(in), optional :: mec
+        logical, intent(in), optional :: hasH
+        real(long), intent(in), optional :: hx, hy
         integer :: conType
 
         select case (strType)
@@ -783,7 +832,7 @@ module optim_types
 
         call addMeritEntry(name, ID_ROLE_CONSTRAINT, val, conType=conType, &
         &                  idxToUpdate=idxToUpdate, iS=iS, iW=iW, iZ=iZ, &
-        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR, mec=mec, iE=iE)
+        &                  iS2=iS2, iW2=iW2, iF=iF, iR=iR, mec=mec, iE=iE, hasH=hasH, hx=hx, hy=hy)
 
     end subroutine
 
@@ -1258,6 +1307,11 @@ module optim_types
                     q = meritInUse(i)%getConstraintTypeAsText()
                     write(fID,*) trim(meritInUse(i)%name)//trim(meritQualText(meritInUse(i)))// &
                     &  " "//q//" "//real2str(meritInUse(i)%targ)
+                end if
+            end do
+            do i=1,nM
+                if (meritInUse(i)%role == ID_ROLE_DISPLAY) then
+                    write(fID,*) "DSP "//trim(meritInUse(i)%name)//trim(meritQualText(meritInUse(i)))
                 end if
             end do
             ! Non-default general-constraint settings (loop commands).

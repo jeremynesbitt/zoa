@@ -269,6 +269,9 @@ integer, parameter :: ID_CON_GREATER_THAN = 3
 ! objective term (minimized, weighted residual) or as a hard constraint.
 integer, parameter :: ID_ROLE_OBJECTIVE  = 1
 integer, parameter :: ID_ROLE_CONSTRAINT = 2
+! Display only (CODE V DSP): evaluated and shown each cycle, never part of the
+! error function or the constraints.
+integer, parameter :: ID_ROLE_DISPLAY    = 3
 
 
 

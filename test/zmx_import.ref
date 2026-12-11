@@ -228,7 +228,8 @@ All constraints removed
 
 ZMX2PRG: 1 variables imported
 Number of zoom configurations set to 2
-ZMX2PRG: not imported: merit function (1 row; its import is not built yet); tolerance data; multi-configuration rows YFIE; per-configuration variables THIC S2
+ZMX2PRG: merit function: 1 of 1 rows imported
+ZMX2PRG: not imported: tolerance data; multi-configuration rows YFIE; per-configuration variables THIC S2
 Zoom configurations: 2   active: 1
   THI S2  95.000000  90.000000
   CUY S1  0.020000  0.021000
@@ -376,3 +377,28 @@ NO SPECIAL SURFACE DATA
 NO CONFIG DATA
 
 CURRENT CONFIGURATION NUMBER IS   1
+All constraints removed
+
+
+
+ZMX2PRG: 1 variables imported
+ZMX2PRG: merit function: 13 of 18 rows imported
+ZMX2PRG: not imported: merit rows default merit function (3 rows; its translation comes next), REAX at a field point Hx with no X field, DIFF
+  POINT         X PUPIL         Y PUPIL
+      E1    0.0000000000    1.0000000000  VIG
+  #   NAME   ROLE         TYPE        TARGET   WEIGHT
+  -   ----   ----------   ----   -----------   ------
+  1   EFL    Operand               100.00000   1.00000
+  2   EFL    Display
+  3   EFY S1..2   Operand                98.00000   0.50000
+  4   OAL S1..3   Constraint   =         99.00000
+  5   OAL S1..3   Display
+  6   CT S1   Constraint   >          3.00000
+  7   CT S1   Constraint   <          6.00000
+  8   CT S2   Operand                95.00000   0.25000
+  9   Y S3 F2 W1   Operand                 0.00000   1.00000
+ 10   Y S3 Hx0 Hy0.5 W1 E1   Operand                 0.00000   1.00000
+ 11   Y S3 F1 W2 E1   Operand                 0.00000   1.00000
+ 12   OPD F2 W1 E1   Operand                 0.00000   1.00000
+ 13   AOI S1 Hx0 Hy0.5 E1   Operand                 0.00000   1.00000
+General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250

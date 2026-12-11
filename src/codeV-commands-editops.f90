@@ -352,15 +352,21 @@ contains
     !## category: Optimization
     !## desc:     Distortion fraction (0.05 = 5%) of field k, Y coordinate (default the last field). DIX for X.
     !##
-    !## cmd:      AOI
-    !## syntax:   AOI Sk [Ri] [Fk] = v | AOI Sk [Ri] [Fk] v [w]
+    !## cmd:      Y
+    !## alias:    X Z L M N SRL SRM SRN
+    !## syntax:   Y [Sk] [Ri|Ei] [Fk|Hx Hy] [Wm] = v | Y [Sk] [Ri|Ei] [Fk|Hx Hy] [Wm] v [w]
     !## category: Optimization
-    !## desc:     Angle of incidence (deg) of reference ray Ri (default R1) of field k (default F1) at Sk. AOR: angle of refraction.
+    !## desc:     Real ray data at Sk (default the image surface): X Y Z coordinates, L M N direction cosines after Sk, SRL SRM SRN surface normal, all in Sk's local coordinates.  The ray: reference ray Ri (R1 chief, R2..R5 the vignetted edges, R6..R9 user rays from RAY) or pupil point Ei (ENT Ei [VIG] x y), of field Fk (default F1) or field point Hx<v> Hy<v> (see AOI), at wavelength Wm (default the reference).
+    !##
+    !## cmd:      AOI
+    !## syntax:   AOI Sk [Ri|Ei] [Fk|Hx Hy] = v | AOI Sk [Ri|Ei] [Fk|Hx Hy] v [w]
+    !## category: Optimization
+    !## desc:     Angle of incidence (deg) of reference ray Ri (default R1) or pupil point Ei (ENT) of field k (default F1) at Sk. AOR: angle of refraction.  Hx<v> Hy<v> (Zoa extension) in place of Fk: a relative field point, -1..1 of the largest X and Y field as RSI's thXR thYR (a missing one is 0; vignetting interpolated between the defined fields).
     !##
     !## cmd:      OPD
-    !## syntax:   OPD [Ri|Ei] [Fk] [Wm] = v | OPD [Ri|Ei] [Fk] [Wm] v [w]
+    !## syntax:   OPD [Ri|Ei] [Fk|Hx Hy] [Wm] = v | OPD [Ri|Ei] [Fk|Hx Hy] [Wm] v [w]
     !## category: Optimization
-    !## desc:     Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.
+    !## desc:     Optical path difference (waves of Wm) of reference ray Ri (default R1, the chief ray) or pupil point Ei (ENT) of field k (default F1) at wavelength m (default the reference), against the field's chief ray and the RSL reference sphere -- the value RIM WFR plots.  For any pupil point: ENT E1 x y, then OPD E1 Fk (or RAY R6 Fk x y, then OPD R6 Fk); for a whole pupil grid, OPDGRID.  Hx<v> Hy<v> in place of Fk: a relative field point (see AOI).
     !##
     !## cmd:      MXA
     !## syntax:   MXA = v | MXA v [w]
@@ -416,19 +422,23 @@ contains
                     return
                 end if
                 call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
                 call addConstraint(trim(tokens(1)), str2real8(tokens(5)), trim(tokens(4)), &
-                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
             else if (numTokens == 3 .AND. .not. isInputNumber(trim(tokens(2)))) then
                 ! Constraint form: NAME <op> value
                 if ((trim(tokens(2)) == '=' .OR. trim(tokens(2)) == '>' .OR. trim(tokens(2)) == '<') &
                 &   .AND. isInputNumber(trim(tokens(3)))) then
                     if (cmd_loop == CON_UPDATE_LOOP) then
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), idxConUpdate, &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
                     else
                         call addConstraint(trim(tokens(1)), str2real8(tokens(3)), trim(tokens(2)), &
-                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                        &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
                     end if
                 else
                     call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -440,10 +450,12 @@ contains
                 if (cmd_loop == CON_UPDATE_LOOP) then
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), &
                     &                  weight=w, idxToUpdate=idxConUpdate, iS=q%iS, iW=q%iW, iZ=q%iZ, &
-                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                    &                  iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
                 else
                     call addMeritEntry(trim(tokens(1)), ID_ROLE_OBJECTIVE, str2real8(tokens(2)), weight=w, &
-                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec)
+                    &                  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, mec=q%mec, &
+                &                  hasH=q%hasH, hx=q%hx, hy=q%hy)
                 end if
             else
                 call zoa_emit("Error:  Expect NAME = value (or > <), or NAME target [weight]", "red")
@@ -468,7 +480,7 @@ contains
     subroutine takeMeritQualifiers(tokens, numTokens, q, ok)
         use command_utils, only : isInputNumber
         use optim_types, only: merit_entry, meritQualLayout, meritQualRequired, MERIT_NPAR, &
-        &                      MAX_ENT, optim
+        &                      MAX_ENT, optim, meritTakesFieldPoint
         use mod_lens_data_manager, only: ldm
         use global_widgets, only: sysConfig
         use zoom_manager, only: zoom_num_configs, zoom_current_config
@@ -484,6 +496,7 @@ contains
         q%iS = -1; q%iS2 = -1; q%iW = 0; q%iW2 = 0; q%iZ = 0; q%iF = 0; q%iR = 0
         q%iE = 0
         q%mec = .false.
+        q%hasH = .false.; q%hx = 0.0_long; q%hy = 0.0_long
         ok = .true.
         lay = meritQualLayout(trim(tokens(1)))
         req = meritQualRequired(trim(tokens(1)))
@@ -516,6 +529,31 @@ contains
                     end if
                 end if
                 cycle
+            end if
+            ! A field point Hx<v> Hy<v> (Zoa extension: -1..1 of the largest
+            ! X / Y field, as RSI's thXR thYR) in place of Fk; a missing one is 0
+            if ((t(1:2) == 'HX' .or. t(1:2) == 'HY') .and. len_trim(t) > 2) then
+                if (isInputNumber(trim(t(3:)))) then
+                    if (.not. meritTakesFieldPoint(trim(tokens(1)))) then
+                        call zoa_emit("Error:  "//trim(tokens(1))//" takes no field point (Hx Hy); "// &
+                        &  "use a field Fk", "red")
+                        ok = .false.; return
+                    end if
+                    if (q%iF > 0) then
+                        call zoa_emit("Error:  "//trim(tokens(1))//": give a field Fk or a field "// &
+                        &  "point Hx Hy, not both", "red")
+                        ok = .false.; return
+                    end if
+                    q%hasH = .true.
+                    if (t(1:2) == 'HX') then
+                        q%hx = str2real8(trim(t(3:)))
+                    else
+                        q%hy = str2real8(trim(t(3:)))
+                    end if
+                    tokens(2:numTokens-1) = tokens(3:numTokens)
+                    numTokens = numTokens - 1
+                    cycle
+                end if
             end if
             if (len_trim(t) < 2) exit
             if (index('SWZFRE', t(1:1)) == 0) exit
@@ -584,6 +622,11 @@ contains
                     &  trim(int2str(sysConfig%numFields))//")", "red")
                     ok = .false.; return
                 end if
+                if (q%hasH) then
+                    call zoa_emit("Error:  "//trim(tokens(1))//": give a field Fk or a field "// &
+                    &  "point Hx Hy, not both", "red")
+                    ok = .false.; return
+                end if
                 q%iF = v
             case ('R')
                 v = str2int(trim(t(2:)))
@@ -645,6 +688,19 @@ contains
         end do
         if (index(req, 'S') > 0 .and. .not. seenS) then
             call zoa_emit("Error:  "//trim(tokens(1))//" needs a surface (Sk)", "red")
+            ok = .false.; return
+        end if
+        ! Hx scales the largest X field: with none (a Y-only lens) it would
+        ! silently trace on axis
+        if (q%hasH .and. q%hx /= 0.0_long .and. sysConfig%refFieldValue(1) == 0.0_long) then
+            call zoa_emit("Error:  "//trim(tokens(1))//": Hx needs an X field (the lens has "// &
+            &  "only Y fields; Hx is a fraction of the largest X field)", "red")
+            ok = .false.; return
+        end if
+        ! the user rays R6..R9 are defined per field (RAY Rk Fj x y)
+        if (q%hasH .and. q%iR >= 6) then
+            call zoa_emit("Error:  "//trim(tokens(1))//": user ray R"//trim(int2str(q%iR))// &
+            &  " belongs to a field Fk; at a field point Hx Hy use a pupil point Ei", "red")
             ok = .false.; return
         end if
 
@@ -2164,6 +2220,57 @@ contains
 90      call zoa_emit("Error:  expected ABR [Fi..j] Ei..j|Ri..j [Wi..j] OPD [weight [target]]", "red")
     end procedure addAberrationTerms
 
+    !## cmd:      DSP
+    !## syntax:   DSP name [qualifiers]
+    !## category: Optimization
+    !## desc:     AUT / TAR / UPD CON: display only (CODE V) -- the operand, with its
+    !##           qualifiers as in a constraint (DSP EFY S2..5, DSP Y S4 R2 F3, an @NAME),
+    !##           is evaluated and listed with the constraints each cycle but is never
+    !##           part of the error function or a constraint.
+    !##
+    module procedure displayOperand
+        use optim_types, only: isNameInEvaluatorList, merit_entry, addMeritEntry, idxConUpdate
+        use zoa_ui, only: ID_ROLE_DISPLAY
+        implicit none
+        character(len=80) :: tokens(40)
+        integer :: numTokens
+        type(merit_entry) :: q
+        logical :: ok
+
+        call parse(trim(iptStr), ' ', tokens, numTokens)
+        ! drop DSP: the operand name is then tokens(1), as for a constraint
+        tokens(1:numTokens-1) = tokens(2:numTokens)
+        numTokens = numTokens - 1
+        if (numTokens < 1) then
+            call zoa_emit("Error:  expected DSP name [qualifiers]", "red")
+            return
+        end if
+        if (isNameInEvaluatorList(trim(tokens(1))) <= 0) then
+            call zoa_emit("Error:  DSP: "//trim(tokens(1))//" is not an optimizer operand", "red")
+            return
+        end if
+        call takeMeritQualifiers(tokens, numTokens, q, ok)
+        if (.not. ok) return
+        ! CODE V's optional Yes after the name: display it (the default)
+        if (numTokens == 2) then
+            if (trim(tokens(2)) == 'Y' .or. trim(tokens(2)) == 'YES') numTokens = 1
+        end if
+        if (numTokens > 1) then
+            call zoa_emit("Error:  DSP "//trim(tokens(1))//": unexpected '"//trim(tokens(2))// &
+            &  "' (a displayed operand has no target or weight)", "red")
+            return
+        end if
+        if (cmd_loop == CON_UPDATE_LOOP) then
+            call addMeritEntry(trim(tokens(1)), ID_ROLE_DISPLAY, 0.0_long, idxToUpdate=idxConUpdate, &
+            &  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, &
+            &  mec=q%mec, hasH=q%hasH, hx=q%hx, hy=q%hy)
+        else
+            call addMeritEntry(trim(tokens(1)), ID_ROLE_DISPLAY, 0.0_long, &
+            &  iS=q%iS, iW=q%iW, iZ=q%iZ, iS2=q%iS2, iW2=q%iW2, iF=q%iF, iR=q%iR, iE=q%iE, &
+            &  mec=q%mec, hasH=q%hasH, hx=q%hx, hy=q%hy)
+        end if
+    end procedure displayOperand
+
     !## cmd:      OPDGRID
     !## syntax:   OPDGRID rings arms [SYM Y|N] [WT w]
     !## category: Optimization
@@ -2562,6 +2669,7 @@ contains
                         e = evaluators(idx)
                         e%iS = q%iS; e%iS2 = q%iS2; e%iW = q%iW; e%iW2 = q%iW2
                         e%iZ = q%iZ; e%iF = q%iF; e%iR = q%iR; e%iE = q%iE; e%mec = q%mec
+                        e%hasH = q%hasH; e%hx = q%hx; e%hy = q%hy
                         res = e%func()
                     end block
                 end if
@@ -2604,7 +2712,8 @@ contains
         character(len=1) :: conTypeStr
         character(len=10) :: roleStr
         character(len=12) :: weightStr
-        character(len=100) :: outStr
+        character(len=200) :: outStr
+        character(len=14) :: targStr
 
         if (nM == 0) then
             call OUTKDP('No merit entries (operands or constraints) defined')
@@ -2615,10 +2724,17 @@ contains
         call OUTKDP('  #   NAME   ROLE         TYPE        TARGET   WEIGHT')
         call OUTKDP('  -   ----   ----------   ----   -----------   ------')
         do i = 1, nM
+            targStr = trim(real2str(meritInUse(i)%targ))
             if (meritInUse(i)%role == ID_ROLE_CONSTRAINT) then
                 roleStr = 'Constraint'
                 conTypeStr = meritInUse(i)%getConstraintTypeAsText()
                 weightStr = ''
+            else if (meritInUse(i)%role == ID_ROLE_DISPLAY) then
+                ! DSP: shown, no target or weight (its value is in the report)
+                roleStr = 'Display'
+                conTypeStr = ' '
+                weightStr = ''
+                targStr = ''
             else
                 roleStr = 'Operand'
                 conTypeStr = ' '
@@ -2626,7 +2742,7 @@ contains
             end if
             write(outStr, '(I3, 3X, A, 3X, A10, 3X, A1, 3X, A14, 3X, A)') &
             &  i, meritNameField(meritInUse(i)), roleStr, conTypeStr, &
-            &  trim(real2str(meritInUse(i)%targ)), trim(weightStr)
+            &  trim(targStr), trim(weightStr)
             call OUTKDP(trim(outStr))
         end do
         call printGeneralConstraintFooter()

@@ -506,6 +506,16 @@ subroutine report_iteration(me,iter,x,f,c)
                         idx = meq_r + jineq
                         val = meritInUse(i)%targ - c(idx)/conScale
                     end select
+                else if (meritInUse(i)%role == ID_ROLE_DISPLAY) then
+                    ! DSP: evaluated now, on the lens of this cycle
+                    roleTxt = 'Display'
+                    typTxt  = ' '
+                    val = meritInUse(i)%func()
+                    meritInUse(i)%val = val
+                    write(output_line,'(A,2X,A10,2X,A1,2X,21X,F20.16)') &
+                    &  meritNameField(meritInUse(i)), roleTxt, typTxt, val
+                    call OUTKDP(trim(output_line))
+                    cycle
                 else
                     roleTxt = 'Operand'
                     typTxt  = ' '

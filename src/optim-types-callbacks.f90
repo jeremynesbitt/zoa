@@ -397,7 +397,7 @@ contains
         class(merit_entry) :: self
         real(long) :: res
         integer :: f, r, w, s, row
-        real(long) :: py, px
+        real(long) :: py, px, fy, fx, vig(4)
 
         res = 0.0_long
         f = merge(self%iF, 1, self%iF > 0)
@@ -415,25 +415,74 @@ contains
         case ('SRM'); row = 14
         case default; row = 15
         end select
-        if (.not. refRayPupil(r, f, px, py)) return
+        call fieldOf(self, f, fy, fx, vig)
+        if (self%iE > 0) then
+            if (.not. entPupilPoint(self%iE, px, py, vig)) return
+        else
+            if (.not. refRayPupil(r, f, px, py, vig, self%hasH)) return
+        end if
         call kdp_silent_begin()
-        call kdp_fob(sysConfig%relativeFields(2,f), sysConfig%relativeFields(1,f))
+        call kdp_fob(fy, fx)
         call kdp_ray(py, px, real(w, long))
         call kdp_silent_end()
         if (.not. RAYEXT .or. s < NEWOBJ .or. s > NEWIMG) return
         res = RAYRAY(row, s)
     end function
 
+    ! The relative field (fy, fx) an entry traces at, and the vignetting
+    ! factors there: field Fk's, or for a field point Hx Hy (Zoa extension)
+    ! the point itself with VUY/VLY/VUX/VLX interpolated linearly in radial
+    ! field between the defined fields, as Zemax interpolates vignetting.
+    subroutine fieldOf(e, f, fy, fx, vig)
+        use global_widgets, only: sysConfig
+        class(merit_entry), intent(in) :: e
+        integer, intent(in) :: f
+        real(long), intent(out) :: fy, fx, vig(4)
+        integer :: k, lo, hi, nf
+        real(long) :: r, rk, rlo, rhi, t
+        if (.not. e%hasH) then
+            fy = sysConfig%relativeFields(2, f)
+            fx = sysConfig%relativeFields(1, f)
+            vig = sysConfig%getVignetting(f)
+            return
+        end if
+        fy = e%hy; fx = e%hx
+        r = sqrt(fx**2 + fy**2)
+        nf = sysConfig%numFields
+        ! the nearest defined fields below and above r (radially)
+        lo = 0; hi = 0; rlo = -1.0_long; rhi = huge(1.0_long)
+        do k = 1, nf
+            rk = sqrt(sysConfig%relativeFields(1, k)**2 + sysConfig%relativeFields(2, k)**2)
+            if (rk <= r .and. rk > rlo) then
+                lo = k; rlo = rk
+            end if
+            if (rk >= r .and. rk < rhi) then
+                hi = k; rhi = rk
+            end if
+        end do
+        if (lo == 0) lo = hi
+        if (hi == 0) hi = lo
+        if (lo == 0) then
+            vig = 0.0_long
+        else if (lo == hi .or. rhi <= rlo) then
+            vig = sysConfig%getVignetting(lo)
+        else
+            t = (r - rlo)/(rhi - rlo)
+            vig = (1.0_long - t)*sysConfig%getVignetting(lo) + t*sysConfig%getVignetting(hi)
+        end if
+    end subroutine
+
     ! Relative pupil coordinates of reference ray r of field f: R1 the chief
     ! ray, R2..R5 the vignetted pupil edges (+Y, -Y, +X, -X), R6..R9 the
-    ! user rays (RAY Rk Fj x y).  False for an undefined user ray.
-    logical function refRayPupil(r, f, px, py) result(ok)
-        use global_widgets, only: sysConfig
+    ! user rays (RAY Rk Fj x y).  False for an undefined user ray.  vig: the
+    ! vignetting at the field; atPoint: a field point (Hx Hy), where the
+    ! per-field user rays R6..R9 do not exist.
+    logical function refRayPupil(r, f, px, py, vig, atPoint) result(ok)
         integer, intent(in) :: r, f
         real(long), intent(out) :: px, py
-        real(long) :: vig(4)
+        real(long), intent(in) :: vig(4)
+        logical, intent(in) :: atPoint
         ok = .false.
-        vig = sysConfig%getVignetting(f)
         py = 0.0_long; px = 0.0_long
         select case (r)
         case (2); py =  (1.0_long - vig(1))
@@ -441,6 +490,7 @@ contains
         case (4); px =  (1.0_long - vig(3))
         case (5); px = -(1.0_long - vig(4))
         case (6:9)
+            if (atPoint) return
             if (f > size(optim%userRayDefined, 2)) return
             if (.not. optim%userRayDefined(r, f)) return
             px = optim%userRayPupil(1, r, f)
@@ -468,20 +518,21 @@ contains
             end subroutine
         end interface
         integer :: f, r, w
-        real(long) :: py, px, oopd, opdw
+        real(long) :: py, px, oopd, opdw, fy, fx, vig(4)
         logical :: ok
 
         res = 0.0_long
         f = merge(self%iF, 1, self%iF > 0)
         r = merge(self%iR, 1, self%iR > 0)
         w = merge(self%iW, sysConfig%refWavelengthIndex, self%iW > 0)
+        call fieldOf(self, f, fy, fx, vig)
         if (self%iE > 0) then
-            if (.not. entPupilPoint(self%iE, f, px, py)) return
+            if (.not. entPupilPoint(self%iE, px, py, vig)) return
         else
-            if (.not. refRayPupil(r, f, px, py)) return
+            if (.not. refRayPupil(r, f, px, py, vig, self%hasH)) return
         end if
         call kdp_silent_begin()
-        call kdp_fob(sysConfig%relativeFields(2,f), sysConfig%relativeFields(1,f))
+        call kdp_fob(fy, fx)
         call kdp_ray(py, px, real(w, long))
         call kdp_silent_end()
         call RAY_OPD(w, w, oopd, opdw, ok)
@@ -493,11 +544,10 @@ contains
     ! VLX), scaled as the CDV grid is -- +y by 1-VUY, -y by 1-VLY, +x by
     ! 1-VUX, -x by 1-VLX -- so 0 stays the chief ray and +-1 reach the
     ! vignetted edges (the R2..R5 rays).  False for an undefined point.
-    logical function entPupilPoint(e, f, px, py) result(ok)
-        use global_widgets, only: sysConfig
-        integer, intent(in) :: e, f
+    logical function entPupilPoint(e, px, py, vig) result(ok)
+        integer, intent(in) :: e
         real(long), intent(out) :: px, py
-        real(long) :: vig(4)
+        real(long), intent(in) :: vig(4)
         ok = .false.
         px = 0.0_long; py = 0.0_long
         if (e < 1 .or. e > MAX_ENT) return
@@ -505,7 +555,6 @@ contains
         px = optim%entPupil(1, e)
         py = optim%entPupil(2, e)
         if (optim%entVig(e)) then
-            vig = sysConfig%getVignetting(f)
             py = py*merge(1.0_long - vig(1), 1.0_long - vig(2), py >= 0.0_long)
             px = px*merge(1.0_long - vig(3), 1.0_long - vig(4), px >= 0.0_long)
         end if
@@ -839,6 +888,9 @@ contains
     !              field at any surface.
     module function getRayAngleConstraint(self) result(res)
         use mod_reference_rays, only: refRays, NUM_REF_RAYS
+        use global_widgets, only: sysConfig
+        use mod_kdp_api, only: kdp_fob, kdp_ray, kdp_silent_begin, kdp_silent_end
+        use DATLEN, only: RAYRAY, RAYEXT, NEWOBJ, NEWIMG
         class(merit_entry) :: self
         real(long) :: res
         real(long), parameter :: r2d = 57.29577951308232_long
@@ -862,9 +914,30 @@ contains
         end if
         f = merge(self%iF, 1, self%iF > 0)
         r = merge(self%iR, 1, self%iR > 0)
+        row = merge(9, 10, trim(self%name) == 'AOI')
+        ! a field point (Hx Hy) or a pupil point (Ei): no stored reference
+        ! ray -- trace it (at the reference wavelength, as the stored ones are)
+        if (self%hasH .or. self%iE > 0) then
+            block
+                real(long) :: fy, fx, vig(4), px, py
+                call fieldOf(self, f, fy, fx, vig)
+                if (self%iE > 0) then
+                    if (.not. entPupilPoint(self%iE, px, py, vig)) return
+                else
+                    if (.not. refRayPupil(r, f, px, py, vig, self%hasH)) return
+                end if
+                call kdp_silent_begin()
+                call kdp_fob(fy, fx)
+                call kdp_ray(py, px, real(sysConfig%refWavelengthIndex, long))
+                call kdp_silent_end()
+                s = self%iS
+                if (.not. RAYEXT .or. s <= NEWOBJ .or. s > NEWIMG) return
+                res = r2d*acos(min(1.0_long, abs(RAYRAY(row, s))))
+            end block
+            return
+        end if
         if (f > refRays%getNumFields()) return
         if (.not. refRays%fields(f)%ray(r)%traced_ok) return
-        row = merge(9, 10, trim(self%name) == 'AOI')
         associate (rec => refRays%fields(f)%ray(r))
             s = self%iS
             if (s < rec%obj_surf .or. s > rec%img_surf) return

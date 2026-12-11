@@ -3259,3 +3259,131 @@ OPD F3 W5 E6  Operand          0.0000000000000000  -0.4458446975689942  -0.44584
 EFL   Constraint  =   50.0000000000000000  49.9999788434282380  -0.0000211565717620
 AUT: done after 5 iterations, status: More than max_iter iterations in slsqp
 49.99998
+All constraints removed
+
+
+All constraints removed
+
+
+
+
+
+
+
+
+
+
+4.13032
+4.13032
+45.90773
+45.90773
+-1.24047
+-1.24047
+4.37451
+4.37451
+4.22662
+Error:  DIY takes no field point (Hx Hy); use a field Fk
+Error:  Y: give a field Fk or a field point Hx Hy, not both
+Error:  Y: user ray R6 belongs to a field Fk; at a field point Hx Hy use a pupil point Ei
+
+
+Error:  X: Hx needs an X field (the lens has only Y fields; Hx is a fraction of the largest X field)
+File name to save is hfield.zoa
+All constraints removed
+
+
+
+
+  #   NAME   ROLE         TYPE        TARGET   WEIGHT
+  -   ----   ----------   ----   -----------   ------
+  1   OPD R2 Hx0 Hy0.333333333333   Operand                 0.00000   0.50000
+  2   Y S4 R2 Hx0 Hy0.7   Constraint   =          4.20000
+  3   AOI S3 R3 Hx0 Hy1   Constraint   <         50.00000
+General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250
+All constraints removed
+
+
+All constraints removed
+
+
+
+
+
+
+Error:  DSP EFL: unexpected '50' (a displayed operand has no target or weight)
+Error:  DSP: FOO is not an optimizer operand
+  #   NAME   ROLE         TYPE        TARGET   WEIGHT
+  -   ----   ----------   ----   -----------   ------
+  1   EFL    Constraint   =         51.00000
+  2   EFY S2..3   Display
+  3   Y S4 R2 Hx0 Hy0.7   Display
+General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250
+AUT: no operand defined; using the CODE V error function (CDV)
+                                                          l
+CYCLE NUMBER 0
+   ERROR FUNCTION = 0.00007
+          RDY          THI     RMD          GLA          CCY     THC     GLC
+OBJ:    INFINITY    INFINITY                              100     100     100
+001:    15.00000    3.50000               N-SK16_SCHOTT  100     100     100
+002:    -10000000.000000000    3.10000                              0       100     100
+STO:    -37.530    1.50000               N-F2_SCHOTT    100     100     100
+004:    14.08000    5.00000                              100     100     100
+005:    50.26000    3.50000               N-SK16_SCHOTT  100     100     100
+006:    -31.380    38.51509                              100     100     100
+IMG:    INFINITY    0.00000                              100     100     100
+                                                          l
+Name  Role        Typ  Target              Value               diff
+EFL   Constraint  =   51.0000000000000000  50.0107389236060342  -0.9892610763939658
+EFY S2..3  Display                             -60.5272943564760055
+Y S4 R2 Hx0 Hy0.7  Display                               3.9183275467368319
+CDV   Operand          0.0000000000000000   0.0083630217998503   0.0083630217998503
+                                                          l
+CYCLE NUMBER 1
+   ERROR FUNCTION = 0.00009
+          RDY          THI     RMD          GLA          CCY     THC     GLC
+OBJ:    INFINITY    INFINITY                              100     100     100
+001:    15.00000    3.50000               N-SK16_SCHOTT  100     100     100
+002:    1221.4659423828125    3.10000                              0       100     100
+STO:    -37.530    1.50000               N-F2_SCHOTT    100     100     100
+004:    14.08000    5.00000                              100     100     100
+005:    50.26000    3.50000               N-SK16_SCHOTT  100     100     100
+006:    -31.380    39.58999                              100     100     100
+IMG:    INFINITY    0.00000                              100     100     100
+                                                          l
+Name  Role        Typ  Target              Value               diff
+EFL   Constraint  =   51.0000000000000000  51.0199634429433644   0.0199634429433644
+EFY S2..3  Display                             -58.6322025179222308
+Y S4 R2 Hx0 Hy0.7  Display                               3.9284877567294183
+CDV   Operand          0.0000000000000000   0.0097113857212461   0.0097113857212461
+                                                          l
+CYCLE NUMBER 2
+   ERROR FUNCTION = 0.00009
+          RDY          THI     RMD          GLA          CCY     THC     GLC
+OBJ:    INFINITY    INFINITY                              100     100     100
+001:    15.00000    3.50000               N-SK16_SCHOTT  100     100     100
+002:    1245.6210937500000    3.10000                              0       100     100
+STO:    -37.530    1.50000               N-F2_SCHOTT    100     100     100
+004:    14.08000    5.00000                              100     100     100
+005:    50.26000    3.50000               N-SK16_SCHOTT  100     100     100
+006:    -31.380    39.56873                              100     100     100
+IMG:    INFINITY    0.00000                              100     100     100
+                                                          l
+Name  Role        Typ  Target              Value               diff
+EFL   Constraint  =   51.0000000000000000  51.0000078083788679   0.0000078083788679
+EFY S2..3  Display                             -58.6678188933907023
+Y S4 R2 Hx0 Hy0.7  Display                               3.9282906832596476
+CDV   Operand          0.0000000000000000   0.0096129899229461   0.0096129899229461
+AUT: done after 3 iterations, status: More than max_iter iterations in slsqp
+File name to save is dsptest.zoa
+All constraints removed
+
+
+
+
+  #   NAME   ROLE         TYPE        TARGET   WEIGHT
+  -   ----   ----------   ----   -----------   ------
+  1   CDV    Operand                 0.00000   1.00000
+  2   EFL    Constraint   =         51.00000
+  3   EFY S2..3   Display
+  4   Y S4 R2 Hx0 Hy0.7   Display
+General (variable thicknesses): MXT 12.00000  MNT 2.00000  MNE 2.00000  MNA 0.10000  MAE 0.00250

@@ -11,6 +11,8 @@
 !   * zmx_import_wavelengths  newer files' WAVM lines (the translator reads WAVL)
 !   * zmx_import_aperture image-space F/# (FNUM)
 !   * zmx_import_configs  the multi-configuration editor (MNUM + rows) -> ZOO
+!   * zmx_import_merit    the Merit Function Editor rows -> a TAR block (D1-D3
+!                         of the Zemax merit-import plan; see the routine)
 !   * zmx_report_skipped  one summary of what did not import (the translator's
 !                         CONVERT.ERR plus the notes above), on the console
 !   * zmx_import_variables  CURV v 1 / VDSZ / VCON / VPAR n -> CCY / THC / KC /
@@ -25,7 +27,7 @@ module zmx_import
   external :: PROCESKDP
   public :: zmx_decode_file, zmx_read_lines, zmx_import_variables, zmx_import_fields, &
             zmx_import_wavelengths, zmx_import_aperture, zmx_import_configs, &
-            zmx_report_skipped
+            zmx_report_skipped, zmx_import_merit
 
   integer, parameter :: LINE_LEN = 1024
 
@@ -637,6 +639,316 @@ contains
 
   end subroutine zmx_import_configs
 
+  ! The merit function: the rows after the last SURF block, before MNUM /
+  ! TOL / CSUM, each  NAME i1 i2 d1 d2 d3 d4 target weight [d5 d6] (older
+  ! files stop after the weight, or carry d5 only).  Translated into a TAR
+  ! block of Zoa (CODE V) merit commands:
+  !   roles (D2)  weight 0 -> DSP (display only); a boundary operand (..GT,
+  !               ..LT, MN.., MX..) -> a hard > / < constraint; weight -1
+  !               (Lagrange) -> a hard = constraint; any other row -> an
+  !               objective term NAME target weight (Zemax's f is the same sum
+  !               normalized, so the minimum is the same)
+  !   CONF k      the rows that follow are for configuration k: imported when k
+  !               is the active position (Zoa optimizes the active one only)
+  !   field (D1)  Hx Hy become Fk when they are a defined field, else the
+  !               relative field point Hx<v> Hy<v>, rescaled from Zemax's radial
+  !               normalization (by the largest field radius) to Zoa's (by the
+  !               largest X / Y field); pupil Px Py -> ENT Ek VIG px py (Zemax
+  !               scales the pupil by the vignetting factors too), 0 0 -> R1
+  !   DMFS        the default merit function block after it is not translated
+  !               row by row (D3: it is to map to CDV / WFR / OPDGRID)
+  ! nIn: rows read; nOut: rows imported; notes: what was not, grouped.
+  subroutine zmx_import_merit(lines, n, nIn, nOut, notes)
+    use global_widgets, only: sysConfig
+    use zoom_manager, only: zoom_current_config, zoom_num_configs
+    use mod_lens_data_manager, only: ldm
+    character(len=LINE_LEN), intent(in) :: lines(:)
+    integer, intent(in) :: n
+    integer, intent(out) :: nIn, nOut
+    character(len=:), allocatable, intent(out) :: notes
+    integer, parameter :: MXK = 120, MXENT = 200
+    character(len=40) :: skipKey(MXK)
+    integer :: skipCnt(MXK), nSkip
+    real(real64) :: entXY(2, MXENT)
+    integer :: nEnt
+    character(len=:), allocatable :: block_, body, kind_
+    character(len=LINE_LEN) :: t
+    character(len=4) :: key
+    real(real64) :: r(20), tgt, wt, xf(25), yf(25), fr, fxm, fym, d(6)
+    integer :: i, k, m, lastSurf, iEnd, conf, active, i1, i2, nfz, ftv(8), nft, nx, ny, nDm
+    integer :: cfgCount
+    logical :: inDm
+
+    nIn = 0; nOut = 0; nSkip = 0; nEnt = 0; nDm = 0
+    notes = ''
+    block_ = ''
+    ! where the rows are
+    lastSurf = 0; iEnd = n + 1
+    do i = 1, n
+      if (lines(i)(1:5) == 'SURF ') lastSurf = i
+      if (lines(i)(1:5) == 'MNUM ' .and. iEnd > n) iEnd = i
+    end do
+    if (lastSurf == 0) return
+    ! the file's fields, for the normalization (as zmx_import_fields reads them)
+    nx = 0; ny = 0; nft = 0; xf = 0; yf = 0
+    do i = 1, n
+      t = adjustl(lines(i))
+      if (t(5:5) /= ' ') cycle
+      select case (t(1:4))
+      case ('FTYP'); call readInts(t(5:), ftv, nft)
+      case ('XFLN'); call readReals(t(5:), xf, nx)
+      case ('YFLN'); call readReals(t(5:), yf, ny)
+      case ('XFLD'); if (nx == 0) call readReals(t(5:), xf, nx)
+      case ('YFLD'); if (ny == 0) call readReals(t(5:), yf, ny)
+      end select
+    end do
+    nfz = max(nx, ny)
+    if (nft >= 3) nfz = min(ftv(3), nfz)
+    nfz = min(nfz, 10)
+    fr = 0; fxm = 0; fym = 0
+    do k = 1, nfz
+      fr = max(fr, sqrt(xf(k)**2 + yf(k)**2))
+      fxm = max(fxm, abs(xf(k)))
+      fym = max(fym, abs(yf(k)))
+    end do
+    cfgCount = max(1, zoom_num_configs())
+    active = max(1, zoom_current_config())
+    conf = 1
+    inDm = .false.
+
+    do i = lastSurf + 1, min(iEnd - 1, n)
+      t = lines(i)
+      if (t(1:1) == ' ' .or. len_trim(t) == 0) cycle
+      key = t(1:4)
+      if (t(5:5) /= ' ' .and. len_trim(t) > 4) cycle
+      if (key == 'TOL ' .or. key == 'TOLE' .or. key == 'CSUM') cycle
+      if (key == 'BLNK') cycle
+      if (key == 'DMFS') then
+        inDm = .true.; cycle
+      end if
+      call readReals(t(5:), r, m)
+      if (m < 8) cycle                     ! not a merit row
+      i1 = nint(r(1)); i2 = nint(r(2))
+      d(1:4) = r(3:6)
+      tgt = r(7); wt = r(8)
+      d(5:6) = 0
+      if (m >= 9) d(5) = r(9)
+      if (m >= 10) d(6) = r(10)
+      if (key == 'CONF') then
+        conf = max(1, i1); cycle
+      end if
+      nIn = nIn + 1
+      if (inDm) then
+        nDm = nDm + 1; cycle
+      end if
+      if (cfgCount > 1 .and. conf /= active) then
+        call skip('configuration '//itoa(conf)//' rows (Zoa optimizes the active position only)')
+        cycle
+      end if
+      call translate(key, body, kind_)
+      if (len(body) == 0) then
+        call skip(kind_)
+        cycle
+      end if
+      ! the role (D2)
+      if (wt == 0.0_real64) then
+        block_ = block_//';DSP '//body
+      else if (kind_ == '>' .or. kind_ == '<') then
+        block_ = block_//';'//body//' '//kind_//' '//num(tgt)
+      else if (wt < 0.0_real64) then
+        block_ = block_//';'//body//' = '//num(tgt)
+      else
+        block_ = block_//';'//body//' '//num(tgt)//' '//num(wt)
+      end if
+      nOut = nOut + 1
+    end do
+
+    if (len(block_) > 0) call runBlock()
+    if (nDm > 0) call addNote('default merit function ('//itoa(nDm)//' rows; its translation comes next)')
+    do k = 1, nSkip
+      if (skipCnt(k) > 1) then
+        call addNote(trim(skipKey(k))//' ('//itoa(skipCnt(k))//')')
+      else
+        call addNote(trim(skipKey(k)))
+      end if
+    end do
+
+  contains
+
+    ! The Zoa operand with its qualifiers for one row, or body = '' and the
+    ! reason (the operand name, or why) in kind_.  kind_ '>' / '<' for a
+    ! boundary operand, '=' for a value operand.
+    subroutine translate(op, body, kind_)
+      character(len=*), intent(in) :: op
+      character(len=:), allocatable, intent(out) :: body, kind_
+      character(len=:), allocatable :: fq, pq
+      logical :: okF
+      body = ''
+      kind_ = '='
+      select case (op)
+      case ('EFFL')
+        ! (Zoa's EFL is at the reference wavelength)
+        if (i2 > 0 .and. i2 /= sysConfig%refWavelengthIndex) then
+          kind_ = 'EFFL at a wavelength other than the primary'; return
+        end if
+        body = 'EFL'
+      case ('EFLY', 'EFLX')
+        ! EFL of surfaces i1..i2 at the primary wavelength
+        body = merge('EFY', 'EFX', op == 'EFLY')//' S'//itoa(i1)//'..'//itoa(i2)
+      case ('TTHI')
+        ! sum of the thicknesses i1..i2 = OAL Si1..S(i2+1)
+        body = 'OAL S'//itoa(i1)//'..'//itoa(i2 + 1)
+      case ('TOTR')
+        body = 'OAL S1..'//itoa(ldm%getLastSurf())
+      case ('CTGT', 'CTLT', 'CTVA')
+        body = 'CT S'//itoa(i1)
+        if (op == 'CTGT') kind_ = '>'
+        if (op == 'CTLT') kind_ = '<'
+      case ('REAX', 'REAY', 'REAZ', 'RAID')
+        call fieldQual(d(1), d(2), fq, okF)
+        if (.not. okF) then
+          kind_ = op//' at a field point Hx with no X field'; return
+        end if
+        call pupilQual(d(3), d(4), pq)
+        select case (op)
+        case ('REAX'); body = 'X'
+        case ('REAY'); body = 'Y'
+        case ('REAZ'); body = 'Z'
+        case ('RAID'); body = 'AOI'
+        end select
+        body = body//' S'//itoa(i1)//pq//fq
+        if (op /= 'RAID') then
+          if (i2 > 0) body = body//' W'//itoa(i2)
+        else if (i2 > 0 .and. i2 /= sysConfig%refWavelengthIndex) then
+          body = ''
+          kind_ = 'RAID at a wavelength other than the primary'; return
+        end if
+      case ('OPDC')
+        call fieldQual(d(1), d(2), fq, okF)
+        if (.not. okF) then
+          kind_ = op//' at a field point Hx with no X field'; return
+        end if
+        call pupilQual(d(3), d(4), pq)
+        body = 'OPD'//pq//fq
+        if (i2 > 0) body = body//' W'//itoa(i2)
+      case default
+        kind_ = op
+      end select
+    end subroutine
+
+    ! Zemax Hx Hy -> ' Fk' (a defined field) or ' Hx<v> Hy<v>'
+    subroutine fieldQual(hx, hy, q, ok)
+      real(real64), intent(in) :: hx, hy
+      character(len=:), allocatable, intent(out) :: q
+      logical, intent(out) :: ok
+      real(real64) :: zx, zy, scaleX, scaleY
+      integer :: k
+      ok = .true.
+      ! radial normalization (Zemax's default): field = H * largest radius;
+      ! Zoa's relative field = field / largest X (Y) field
+      scaleX = 0; scaleY = 0
+      if (fxm > 0) scaleX = fr/fxm
+      if (fym > 0) scaleY = fr/fym
+      if (nft >= 5) then
+        if (ftv(5) == 1) then               ! rectangular: as Zoa
+          scaleX = merge(1.0_real64, 0.0_real64, fxm > 0)
+          scaleY = merge(1.0_real64, 0.0_real64, fym > 0)
+        end if
+      end if
+      if (hx /= 0 .and. fxm == 0) then
+        ok = .false.; q = ''; return
+      end if
+      zx = hx*scaleX; zy = hy*scaleY
+      do k = 1, nfz
+        if (abs(zx - merge(xf(k)/fxm, 0.0_real64, fxm > 0)) < 1.0e-9_real64 .and. &
+            abs(zy - merge(yf(k)/fym, 0.0_real64, fym > 0)) < 1.0e-9_real64) then
+          q = ' F'//itoa(k)
+          return
+        end if
+      end do
+      q = ' Hx'//num(zx)//' Hy'//num(zy)
+    end subroutine
+
+    ! Zemax Px Py -> '' (the chief ray) or ' Ek' (ENT Ek VIG px py, defined
+    ! once per point in the block)
+    subroutine pupilQual(px, py, q)
+      real(real64), intent(in) :: px, py
+      character(len=:), allocatable, intent(out) :: q
+      integer :: k
+      q = ''
+      if (px == 0 .and. py == 0) return
+      do k = 1, nEnt
+        if (entXY(1, k) == px .and. entXY(2, k) == py) then
+          q = ' E'//itoa(k)
+          return
+        end if
+      end do
+      if (nEnt == MXENT) return
+      nEnt = nEnt + 1
+      entXY(:, nEnt) = [px, py]
+      block_ = block_//';ENT E'//itoa(nEnt)//' VIG '//num(px)//' '//num(py)
+      q = ' E'//itoa(nEnt)
+    end subroutine
+
+    ! the TAR block, one command at a time (rows can be long)
+    subroutine runBlock()
+      integer :: a, b
+      call PROCESKDP('TAR')
+      a = 2
+      do while (a <= len(block_))
+        b = index(block_(a:), ';')
+        if (b == 0) then
+          b = len(block_) + 1
+        else
+          b = a + b - 1
+        end if
+        if (b > a) call PROCESKDP(block_(a:b-1))
+        a = b + 1
+      end do
+      call PROCESKDP('GO')
+    end subroutine
+
+    subroutine skip(kk)
+      character(len=*), intent(in) :: kk
+      integer :: j
+      do j = 1, nSkip
+        if (skipKey(j) == kk) then
+          skipCnt(j) = skipCnt(j) + 1
+          return
+        end if
+      end do
+      if (nSkip == MXK) return
+      nSkip = nSkip + 1
+      skipKey(nSkip) = kk
+      skipCnt(nSkip) = 1
+    end subroutine
+
+    subroutine addNote(s)
+      character(len=*), intent(in) :: s
+      if (len(notes) > 0) then
+        notes = notes//', '//s
+      else
+        notes = s
+      end if
+    end subroutine
+
+    function num(v) result(sv)
+      real(real64), intent(in) :: v
+      character(len=:), allocatable :: sv
+      character(len=32) :: b
+      write(b, '(G0.15)') v
+      sv = trim(adjustl(b))
+      ! G0 writes 1.0000000 as "1.00000000000000": trim the zeros
+      if (index(sv, '.') > 0 .and. scan(sv, 'Ee') == 0) then
+        do while (sv(len(sv):len(sv)) == '0')
+          sv = sv(1:len(sv)-1)
+        end do
+        if (sv(len(sv):len(sv)) == '.') sv = sv(1:len(sv)-1)
+      end if
+    end function
+
+  end subroutine zmx_import_merit
+
   ! One console summary of what the import left out: the translator's
   ! CONVERT.ERR (keyword counts, minus display-only settings and the lines
   ! this module imports after the build), the merit function (counted, its
@@ -728,8 +1040,7 @@ contains
     end if
 
     msg = ''
-    if (nMerit == 1) msg = 'merit function (1 row; its import is not built yet)'
-    if (nMerit > 1) msg = 'merit function ('//itoa(nMerit)//' rows; its import is not built yet)'
+    ! (the merit rows themselves are reported by zmx_import_merit, in notes)
     if (hasTol) call add('tolerance data')
     do i = 1, nk
       if (cnt(i) <= 0) cycle

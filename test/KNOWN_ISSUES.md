@@ -1213,3 +1213,29 @@ Also fixed 2026-12-11:
   stayed;
 - `FNUM` (image F/#) was ignored;
 - `WWGT` weights were parsed as integers and then the wrong array was sent.
+
+## Zemax merit import: phase 0 limits (2026-12-11)
+
+`ZMX2PRG` now translates the merit rows into a TAR block (zmx_import_merit).
+It prints "merit function: n of m rows imported" and lists the rest.
+
+So far only these are translated: EFFL, EFLY/EFLX, TTHI, TOTR, CTGT/CTLT/CTVA,
+REAX/REAY/REAZ, RAID and OPDC.  The others are reported by name.  The default
+merit function block (`DMFS`, about 90% of all rows) is next (decision D3:
+CDV / WFR / OPDGRID).
+
+Unverified or limited:
+- **Field normalization.**  Zemax `Hx Hy` are converted from radial
+  normalization (by the largest field radius) unless `FTYP`'s 5th value is 1.
+  That is assumed to be the rectangular flag; the `.zmx` format is
+  undocumented.  It only matters for lenses with X fields.
+- **Other configurations.**  Rows after `CONF k` for a configuration other
+  than the active one are not imported: Zoa optimizes the active zoom position
+  only.
+- **Wavelengths.**  EFFL and RAID at a wavelength other than the primary are
+  not imported: Zoa's EFL and AOI use the reference wavelength.
+- **Hard boundaries.**  Boundary operands become hard constraints (decision
+  D2).  Optimized Zemax designs often sit slightly past a boundary, because
+  Zemax boundaries are weighted, so a first AUT run may move the lens.
+- **GUI.**  The optimizer window's Display role and field-point cells
+  ("Hx0 Hy0.7") are built but were not exercised in the GUI.

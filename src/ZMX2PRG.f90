@@ -35,7 +35,7 @@ SUBROUTINE ZMX2PRG
    use iso_fortran_env, only: real64
    use zmx_import, only: zmx_decode_file, zmx_read_lines, zmx_import_variables, &
    &   zmx_import_fields, zmx_import_wavelengths, zmx_import_aperture, &
-   &   zmx_import_configs, zmx_report_skipped
+   &   zmx_import_configs, zmx_report_skipped, zmx_import_merit
    use zoa_output, only: zoa_emit
    IMPLICIT NONE
 !
@@ -52,7 +52,7 @@ SUBROUTINE ZMX2PRG
    character(len=1024) :: filePath, srcPath
    character(len=1024), allocatable :: zlines(:)
    character(len=:), allocatable :: varNotDone, allNotes
-   integer :: nzl, nVar
+   integer :: nzl, nVar, nMeritIn, nMeritOut
    logical :: zok
 !
    LOGICAL EXIS37,EXIS38,OPEN37,OPEN38,SEMI,ADD,OLDADD
@@ -1706,6 +1706,14 @@ SUBROUTINE ZMX2PRG
       END IF
       call zmx_import_configs(zlines, nzl, varNotDone)
       call addNote(varNotDone)
+!     The merit function, last: it refers to the fields, wavelengths and
+!     configurations set above
+      call zmx_import_merit(zlines, nzl, nMeritIn, nMeritOut, varNotDone)
+      IF(nMeritIn.GT.0) THEN
+         WRITE(NAOSTR,'(I0," of ",I0)') nMeritOut, nMeritIn
+         call zoa_emit('ZMX2PRG: merit function: '//trim(NAOSTR)//' rows imported', 'black')
+      END IF
+      IF(len(varNotDone).GT.0) call addNote('merit rows '//varNotDone)
       call zmx_report_skipped(trim(writePath)//'CONVERT.ERR', zlines, nzl, allNotes)
    END IF
    call undo_reset_baseline()

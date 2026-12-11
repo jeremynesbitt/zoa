@@ -24,3 +24,13 @@ POS 2
 EVA (EFL)
 EVA (THI S2)
 LIS
+! The merit function: each row as a TAR entry -- weight 0 -> DSP, -1 -> a hard
+! =, ..GT/..LT -> > / <, the rest objective terms; Hx Hy -> Fk at a defined
+! field, else a field point (5 deg of a 5-deg radial field = F2; Hy0.5 -> a
+! point); Px Py -> ENT Ek VIG; REAX at Hx with no X field, DIFF and the
+! default-merit block are reported
+ZMX2PRG zoa_merit.zmx
+TAR
+ENT LIS
+GO
+LCON
