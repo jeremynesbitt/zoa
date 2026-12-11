@@ -34,7 +34,8 @@ SUBROUTINE ZMX2PRG
    use zoa_ui_callbacks, only: notify_close_all_tabs
    use iso_fortran_env, only: real64
    use zmx_import, only: zmx_decode_file, zmx_read_lines, zmx_import_variables, &
-   &   zmx_import_fields
+   &   zmx_import_fields, zmx_import_wavelengths, zmx_import_aperture, &
+   &   zmx_import_configs, zmx_report_skipped
    use zoa_output, only: zoa_emit
    IMPLICIT NONE
 !
@@ -50,7 +51,7 @@ SUBROUTINE ZMX2PRG
    character(len=6) :: readformat
    character(len=1024) :: filePath, srcPath
    character(len=1024), allocatable :: zlines(:)
-   character(len=:), allocatable :: varNotDone
+   character(len=:), allocatable :: varNotDone, allNotes
    integer :: nzl, nVar
    logical :: zok
 !
@@ -759,7 +760,9 @@ SUBROUTINE ZMX2PRG
             IF(TEMPC(I)(1:1).EQ.' ') TEMPC(I)(1:1024)=TEMPC(I)(2:1024)//' '
          END DO
          ZMXERROR=.FALSE.
-         CALL IMULTIPROCESS(IWD,WDEXIS,TEMPC(I)(1:1024),10,ZMXERROR)
+!     Weights are reals (0.5, 1.44): was parsed as integers into IWD, then
+!     WD -- left over from an earlier line -- was sent as the weights
+         CALL DMULTIPROCESS(WD,WDEXIS,TEMPC(I)(1:1024),10,ZMXERROR)
          IF(ZMXERROR) THEN
             WRITE(38,4001) TEMPCC(1:78)
             GO TO 8888
@@ -1684,21 +1687,39 @@ SUBROUTINE ZMX2PRG
       CALL PROCESKDP('NAO '//TRIM(NAOSTR))
    END IF
    IF(HASFLOAT) CALL PROCESKDP('FLOAT')
-!     Fields and variables (need the finished lens)
+!     What needs the finished lens: fields, wavelengths (newer WAVM form),
+!     F/#, variables, then the configurations (ZOO materializes each one on
+!     top of the base lens); then one console line of what did not import.
    call zmx_read_lines(trim(srcPath), zlines, nzl, zok)
    IF(zok) THEN
+      allNotes = ''
       call zmx_import_fields(zlines, nzl, varNotDone)
-      IF(len(varNotDone).GT.0) call zoa_emit('ZMX2PRG: '//varNotDone, 'red')
+      call addNote(varNotDone)
+      call zmx_import_wavelengths(zlines, nzl, varNotDone)
+      call addNote(varNotDone)
+      call zmx_import_aperture(zlines, nzl)
       call zmx_import_variables(zlines, nzl, nVar, varNotDone)
+      IF(len(varNotDone).GT.0) call addNote('variables '//varNotDone)
       IF(nVar.GT.0) THEN
          WRITE(NAOSTR,'(I0)') nVar
          call zoa_emit('ZMX2PRG: '//trim(NAOSTR)//' variables imported', 'black')
       END IF
-      IF(len(varNotDone).GT.0) call zoa_emit( &
-      &   'ZMX2PRG: variables not translated: '//varNotDone, 'red')
+      call zmx_import_configs(zlines, nzl, varNotDone)
+      call addNote(varNotDone)
+      call zmx_report_skipped(trim(writePath)//'CONVERT.ERR', zlines, nzl, allNotes)
    END IF
    call undo_reset_baseline()
    RETURN
 100 FORMAT(A132)
+contains
+   subroutine addNote(t)
+      character(len=*), intent(in) :: t
+      if (len_trim(t) == 0) return
+      if (len(allNotes) > 0) then
+         allNotes = allNotes//'; '//t
+      else
+         allNotes = t
+      end if
+   end subroutine addNote
 END
 

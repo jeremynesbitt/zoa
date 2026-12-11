@@ -8,6 +8,11 @@
 !                         numbers too long for its 23-character fields shortened.
 !   * zmx_import_fields   the field points, weights and vignetting (the
 !                         legacy translator only took the largest field)
+!   * zmx_import_wavelengths  newer files' WAVM lines (the translator reads WAVL)
+!   * zmx_import_aperture image-space F/# (FNUM)
+!   * zmx_import_configs  the multi-configuration editor (MNUM + rows) -> ZOO
+!   * zmx_report_skipped  one summary of what did not import (the translator's
+!                         CONVERT.ERR plus the notes above), on the console
 !   * zmx_import_variables  CURV v 1 / VDSZ / VCON / VPAR n -> CCY / THC / KC /
 !                         asphere variable codes (CODE V code 0 = variable).
 !
@@ -18,7 +23,9 @@ module zmx_import
   implicit none
   private
   external :: PROCESKDP
-  public :: zmx_decode_file, zmx_read_lines, zmx_import_variables, zmx_import_fields
+  public :: zmx_decode_file, zmx_read_lines, zmx_import_variables, zmx_import_fields, &
+            zmx_import_wavelengths, zmx_import_aperture, zmx_import_configs, &
+            zmx_report_skipped
 
   integer, parameter :: LINE_LEN = 1024
 
@@ -404,6 +411,391 @@ contains
     end function
 
   end subroutine zmx_import_fields
+
+  ! Newer files: WAVM i wavelength(um) weight for 24 slots, the number in use
+  ! from FTYP's 4th value (the translator handles the older WAVL/WWGT).
+  ! Issued as WL (nm), WTW, REF (PWAV).
+  subroutine zmx_import_wavelengths(lines, n, notDone)
+    character(len=LINE_LEN), intent(in) :: lines(:)
+    integer, intent(in) :: n
+    character(len=:), allocatable, intent(out) :: notDone
+    real(real64) :: wl(30), wt(30), r(4)
+    integer :: i, m, k, nw, ftv(8), nft, pwav
+    character(len=LINE_LEN) :: t
+
+    notDone = ''
+    wl = 0; wt = 1; nw = 0; nft = 0; pwav = 0
+    do i = 1, n
+      t = adjustl(lines(i))
+      if (t(5:5) /= ' ') cycle
+      select case (t(1:4))
+      case ('FTYP')
+        call readInts(t(5:), ftv, nft)
+      case ('PWAV')
+        call readReals(t(5:), r, m)
+        if (m >= 1) pwav = nint(r(1))
+      case ('WAVM')
+        call readReals(t(5:), r, m)
+        if (m >= 2) then
+          k = nint(r(1))
+          if (k >= 1 .and. k <= 30) then
+            wl(k) = r(2)
+            if (m >= 3) wt(k) = r(3)
+            nw = max(nw, k)
+          end if
+        end if
+      end select
+    end do
+    if (nw == 0) return
+    if (nft >= 4) nw = min(nw, ftv(4))
+    if (nw > 10) then
+      notDone = itoa(nw)//' wavelengths: only the first 10 imported (the most Zoa holds)'
+      nw = 10
+    end if
+    call PROCESKDP('WL'//numList(wl*1000.0_real64, nw))
+    if (any(wt(1:nw) /= 1.0_real64)) call PROCESKDP('WTW'//numList(wt, nw))
+    if (pwav >= 1 .and. pwav <= nw) call PROCESKDP('REF '//itoa(pwav))
+  end subroutine zmx_import_wavelengths
+
+  ! FNUM f: image-space F/# (the translator handles ENPD, OBNA, FLOA)
+  subroutine zmx_import_aperture(lines, n)
+    character(len=LINE_LEN), intent(in) :: lines(:)
+    integer, intent(in) :: n
+    real(real64) :: r(2)
+    integer :: i, m
+    character(len=LINE_LEN) :: t
+    do i = 1, n
+      t = adjustl(lines(i))
+      if (t(1:5) /= 'FNUM ') cycle
+      call readReals(t(5:), r, m)
+      if (m >= 1) then
+        if (r(1) > 0.0_real64) call PROCESKDP('FNO'//numList(r, 1))
+      end if
+    end do
+  end subroutine zmx_import_aperture
+
+  ! The multi-configuration editor: MNUM n [active], then rows
+  !   OP param config value [solve ...]
+  ! to the end of the file (or CSUM/TOL).  THIC/CRVT/CONN/GLSS become ZOO
+  ! THI/CUY/K/GLA (Zoa's zoom table holds those); MOFF (an empty row) and
+  ! MCOM (a comment) carry nothing, TEMP/PRES at 20 C / 1 atm and equal
+  ! config weights (CWGT) are the defaults; everything else is reported.
+  subroutine zmx_import_configs(lines, n, notDone)
+    character(len=LINE_LEN), intent(in) :: lines(:)
+    integer, intent(in) :: n
+    character(len=:), allocatable, intent(out) :: notDone
+    integer, parameter :: MXROW = 400, MXC = 32
+    character(len=4) :: rkey(MXROW)
+    integer :: rpar(MXROW), nrow, i, j, k, ios, nc, active, cfg, par, iq1, iq2
+    real(real64) :: rval(MXC, MXROW), r(4), v
+    character(len=64) :: sval(MXC, MXROW)
+    logical :: isStr(MXROW), varFlag(MXROW)
+    character(len=LINE_LEN) :: t
+    character(len=:), allocatable :: cmd, w
+    character(len=4) :: key
+    integer :: m, nskipVar
+    character(len=4) :: otherKey(MXROW)
+    integer :: otherCnt(MXROW), nOther
+    character(len=:), allocatable :: varNotes
+
+    notDone = ''
+    varNotes = ''
+    nOther = 0
+    nc = 0; active = 1; nrow = 0; nskipVar = 0
+    do i = 1, n
+      t = adjustl(lines(i))
+      if (nc == 0) then
+        if (t(1:5) == 'MNUM ') then
+          call readReals(t(5:), r, m)
+          if (m >= 1) nc = nint(r(1))
+          if (m >= 2) active = max(1, nint(r(2)))
+          if (nc <= 1) return
+          if (nc > MXC) then
+            call note(itoa(nc)//' configurations: more than Zoa handles; not imported')
+            return
+          end if
+        end if
+        cycle
+      end if
+      key = t(1:4)
+      if (key == 'CSUM' .or. key == 'TOL ' .or. key == 'TOLE' .or. len_trim(t) == 0) exit
+      ! param and config
+      read(t(5:), *, iostat=ios) par, cfg
+      if (ios /= 0 .or. cfg < 1 .or. cfg > nc) cycle
+      ! the row this belongs to
+      k = 0
+      do j = 1, nrow
+        if (rkey(j) == key .and. rpar(j) == par) k = j
+      end do
+      if (k == 0) then
+        if (nrow == MXROW) cycle
+        nrow = nrow + 1; k = nrow
+        rkey(k) = key; rpar(k) = par
+        rval(:, k) = 0; sval(:, k) = ''; isStr(k) = .false.; varFlag(k) = .false.
+      end if
+      ! the value: a quoted string or a number, then the solve type
+      iq1 = index(t, '"')
+      if (iq1 > 0) then
+        iq2 = index(t(iq1+1:), '"') + iq1
+        sval(cfg, k) = t(iq1+1:iq2-1)
+        isStr(k) = .true.
+      else if (key == 'GLSS' .or. key == 'MCOM') then
+        ! older files: the name unquoted (GLSS 2 1 BK7; none = air)
+        block
+          character(len=64) :: wtok(4)
+          wtok = ''
+          read(t, *, iostat=ios) wtok
+          sval(cfg, k) = wtok(4)
+          isStr(k) = .true.
+        end block
+      else
+        call readReals(t(5:), r, m)
+        if (m >= 3) rval(cfg, k) = r(3)
+        if (m >= 4) then
+          if (nint(r(4)) == 1) varFlag(k) = .true.
+        end if
+      end if
+    end do
+    if (nc <= 1 .or. nrow == 0) return
+
+    call PROCESKDP('ZOO '//itoa(nc))
+    do k = 1, nrow
+      select case (rkey(k))
+      case ('THIC', 'CRVT', 'CONN')
+        select case (rkey(k))
+        case ('THIC'); w = 'THI'
+        case ('CRVT'); w = 'CUY'
+        case default;  w = 'K'
+        end select
+        call PROCESKDP('ZOO '//w//' S'//itoa(rpar(k))//numList(rval(:, k), nc))
+        if (varFlag(k)) then
+          if (len(varNotes) > 0) varNotes = varNotes//', '
+          varNotes = varNotes//rkey(k)//' S'//itoa(rpar(k))
+        end if
+      case ('GLSS')
+        cmd = 'ZOO GLA S'//itoa(rpar(k))
+        do j = 1, nc
+          v = 0
+          if (len_trim(sval(j, k)) == 0) then
+            cmd = cmd//' AIR'
+          else if (trim(sval(j, k)) == 'MIRROR') then
+            cmd = cmd//' REFL'      ! as the translator maps GLAS MIRROR
+          else
+            cmd = cmd//' '//trim(sval(j, k))
+          end if
+        end do
+        call PROCESKDP(cmd)
+      case ('MOFF', 'MCOM')
+      case ('TEMP')
+        if (any(abs(rval(1:nc, k) - 20.0_real64) > 1.0e-9_real64)) call note('TEMP (temperature per configuration)')
+      case ('PRES')
+        if (any(abs(rval(1:nc, k) - 1.0_real64) > 1.0e-9_real64)) call note('PRES (pressure per configuration)')
+      case ('CWGT')
+        if (any(rval(1:nc, k) /= rval(1, k))) call note('CWGT (configuration weights)')
+      case default
+        call countOther(rkey(k))
+      end select
+    end do
+    do j = 1, nOther
+      if (otherCnt(j) > 1) then
+        call note(otherKey(j)//' ('//itoa(otherCnt(j))//' rows)')
+      else
+        call note(otherKey(j))
+      end if
+    end do
+    if (len(notDone) > 0) notDone = 'multi-configuration rows '//notDone
+    if (len(varNotes) > 0) then
+      if (len(notDone) > 0) notDone = notDone//'; '
+      notDone = notDone//'per-configuration variables '//varNotes
+    end if
+    if (active > 1 .and. active <= nc) call PROCESKDP('POS '//itoa(active))
+
+  contains
+
+    subroutine note(s)
+      character(len=*), intent(in) :: s
+      if (len(notDone) > 0) then
+        notDone = notDone//', '//s
+      else
+        notDone = s
+      end if
+    end subroutine
+
+    subroutine countOther(kk)
+      character(len=*), intent(in) :: kk
+      integer :: jj
+      do jj = 1, nOther
+        if (otherKey(jj) == kk) then
+          otherCnt(jj) = otherCnt(jj) + 1
+          return
+        end if
+      end do
+      nOther = nOther + 1
+      otherKey(nOther) = kk
+      otherCnt(nOther) = 1
+    end subroutine
+
+  end subroutine zmx_import_configs
+
+  ! One console summary of what the import left out: the translator's
+  ! CONVERT.ERR (keyword counts, minus display-only settings and the lines
+  ! this module imports after the build), the merit function (counted, its
+  ! import comes later), and the notes the other routines collected.
+  subroutine zmx_report_skipped(errPath, lines, n, notes)
+    use zoa_output, only: zoa_emit
+    character(len=*), intent(in) :: errPath
+    character(len=LINE_LEN), intent(in) :: lines(:)
+    integer, intent(in) :: n
+    character(len=*), intent(in) :: notes
+    ! settings that only affect the Zemax display, file bookkeeping, or
+    ! non-sequential/POP features with no Zoa counterpart in a lens import
+    character(len=4), parameter :: QUIET(*) = [character(len=4) :: &
+      'MODE', 'HIDE', 'SLAB', 'POPS', 'NSCD', 'GSTD', 'COFN', 'GCAT', 'PFIL', &
+      'NOTE', 'MIRR', 'GLRS', 'CSUM', 'MAZH', 'PICB', 'POLS', 'SDMA', 'LANG', &
+      'GTEF', 'FLAP', 'MNUM', 'MOFF', 'BLNK', 'DMFS', 'OOFF', 'TOL ', &
+      'PUSH', 'XFLD', 'YFLD', 'COMM', 'TCED', 'GFAC', 'FIMP', 'PUPD', 'HYPR', &
+      'OMMA', 'MEMA']
+    ! read and imported after the build by this module
+    character(len=4), parameter :: DONE(*) = [character(len=4) :: &
+      'FTYP', 'XFLN', 'YFLN', 'FWGN', 'FWGT', 'VDXN', 'VDYN', 'VCXN', 'VCYN', &
+      'VANN', 'ZVDX', 'ZVDY', 'ZVCX', 'ZVCY', 'ZVAN', 'VDSZ', 'VCON', 'VPAR', &
+      'WAVM', 'WAVN', 'WWGN', 'FNUM']
+    integer, parameter :: MXK = 200
+    character(len=16) :: keys(MXK)
+    integer :: cnt(MXK), nk, u, ios, i, k, lastSurf, nMerit, iMnum
+    character(len=LINE_LEN) :: t
+    character(len=16) :: key
+    character(len=:), allocatable :: msg
+    logical :: hasTol, inMce
+
+    nk = 0; cnt = 0
+    ! the merit function: unindented operand rows after the last SURF block
+    ! and before MNUM (newer files put TOL rows there too)
+    lastSurf = 0; iMnum = n + 1
+    do i = 1, n
+      if (lines(i)(1:5) == 'SURF ') lastSurf = i
+      if (lines(i)(1:5) == 'MNUM ' .and. iMnum > n) iMnum = i
+    end do
+    nMerit = 0
+    hasTol = .false.
+    if (lastSurf > 0) then
+      do i = lastSurf + 1, min(iMnum - 1, n)
+        t = lines(i)
+        if (t(1:1) == ' ' .or. len_trim(t) == 0) cycle
+        if (t(1:4) == 'TOL ' .or. t(1:4) == 'TOLE') then
+          hasTol = .true.; cycle
+        end if
+        if (t(1:4) == 'CSUM' .or. t(1:4) == 'MNUM') cycle
+        if (t(1:4) == 'BLNK' .or. t(1:4) == 'DMFS') cycle
+        nMerit = nMerit + 1
+        call countKey(t(1:4), 0)      ! remember: merit, not reported per key
+      end do
+    end if
+    ! keys counted so far are merit keys: mark them
+    k = nk
+    cnt(1:k) = -1
+
+    inMce = .false.
+    open(newunit=u, file=errPath, status='old', action='read', iostat=ios)
+    if (ios == 0) then
+      do
+        read(u, '(A)', iostat=ios) t
+        if (ios /= 0) exit
+        t = adjustl(t)
+        if (len_trim(t) == 0) cycle
+        if (index(t, 'DID NOT TRANSLATE') > 0) cycle
+        key = t(1:4)
+        ! from MNUM on the lines are the configuration editor, which
+        ! zmx_import_configs imports and reports itself
+        if (key(1:4) == 'MNUM') inMce = .true.
+        if (inMce) cycle
+        if (any(QUIET == key(1:4)) .or. any(DONE == key(1:4))) cycle
+        ! ROPD 2 (OPD referenced to the exit pupil) is Zoa's own reference
+        if (key(1:4) == 'ROPD' .and. len_trim(adjustl(t(5:))) > 0) then
+          if (adjustl(t(5:)) == '2') cycle
+        end if
+        ! a keyword is 4 capitals/digits (continuation lines of notes are not)
+        if (verify(key(1:4), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') /= 0 .or. &
+            scan(key(1:1), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') == 0) cycle
+        if (key(1:4) == 'TYPE') key = t(1:min(13, len_trim(t)))
+        if (key(1:2) == 'NS' .or. key(1:13) == 'TYPE NONSEQCO') key = 'non-sequential'
+        if (key(1:4) == 'ENVD') then
+          if (isDefaultEnv(t)) cycle
+        end if
+        call countKey(key, 1)
+      end do
+      close(u)
+    end if
+
+    msg = ''
+    if (nMerit == 1) msg = 'merit function (1 row; its import is not built yet)'
+    if (nMerit > 1) msg = 'merit function ('//itoa(nMerit)//' rows; its import is not built yet)'
+    if (hasTol) call add('tolerance data')
+    do i = 1, nk
+      if (cnt(i) <= 0) cycle
+      if (trim(keys(i)) == 'non-sequential') then
+        call add('non-sequential objects')
+      else if (cnt(i) > 1) then
+        call add(trim(keys(i))//' ('//itoa(cnt(i))//')')
+      else
+        call add(trim(keys(i)))
+      end if
+    end do
+    if (len_trim(notes) > 0) call add(notes)
+    if (len(msg) > 0) call zoa_emit('ZMX2PRG: not imported: '//msg, 'red')
+
+  contains
+
+    subroutine countKey(kk, inc)
+      character(len=*), intent(in) :: kk
+      integer, intent(in) :: inc
+      integer :: j
+      do j = 1, nk
+        if (keys(j) == kk) then
+          if (cnt(j) >= 0) cnt(j) = cnt(j) + inc
+          return
+        end if
+      end do
+      if (nk == MXK) return
+      nk = nk + 1
+      keys(nk) = kk
+      cnt(nk) = inc
+    end subroutine
+
+    subroutine add(s)
+      character(len=*), intent(in) :: s
+      if (len(msg) > 0) then
+        msg = msg//'; '//s
+      else
+        msg = s
+      end if
+    end subroutine
+
+    logical function isDefaultEnv(line)
+      ! ENVD temperature pressure ...: 20 C and 1 atm are the defaults
+      character(len=*), intent(in) :: line
+      real(real64) :: e(2)
+      integer :: me
+      call readReals(line(5:), e, me)
+      isDefaultEnv = me >= 2 .and. abs(e(1) - 20.0_real64) < 1.0e-9_real64 .and. &
+                     abs(e(2) - 1.0_real64) < 1.0e-9_real64
+    end function
+
+  end subroutine zmx_report_skipped
+
+  ! " v1 v2 ... vm" in full precision
+  function numList(v, m) result(s)
+    real(real64), intent(in) :: v(:)
+    integer, intent(in) :: m
+    character(len=:), allocatable :: s
+    character(len=32) :: b
+    integer :: k
+    s = ''
+    do k = 1, m
+      write(b, '(G0.17)') v(k)
+      s = s//' '//trim(adjustl(b))
+    end do
+  end function
 
   ! Up to size(v) numbers from a line (stops at the first word that is not one)
   subroutine readReals(s, v, m)

@@ -13,3 +13,14 @@ EVA (THI S1)
 EVA (K S2)
 LIS
 VLI
+! Two configurations (THIC/CRVT/GLSS -> ZOO; YFIE is reported), wavelengths in
+! the newer WAVM form, an F/# aperture, and the one-line report of what was
+! not imported (the merit row, the tolerance data, the YFIE row, the
+! per-configuration variable)
+ZMX2PRG zoa_zoom.zmx
+ZOO
+EVA (EFL)
+POS 2
+EVA (EFL)
+EVA (THI S2)
+LIS

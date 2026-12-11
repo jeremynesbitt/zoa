@@ -1173,7 +1173,9 @@ Found while making `.zmx` import usable for merit-function translation
 Spot check: 16 of 23 sample files with an EFFL operand import within 0.5% of
 that target.
 
-Still not imported.  These are written to CONVERT.ERR, not reported on screen:
+Still not imported.  Since 2026-12-11 the import prints one console line,
+`ZMX2PRG: not imported: ...`, naming these (and the merit function, until its
+import exists):
 - **Coordinate breaks / TILTSURF / DGRATING `PARM`s.**  Coordinate breaks
   are common (206 COORDBRK surfaces in the sample of 1082 files).  PARAMOUT
   never worked before, so the old mapping (PARM 1/2 to XD/YD, 3/4/5 to
@@ -1184,10 +1186,30 @@ Still not imported.  These are written to CONVERT.ERR, not reported on screen:
 - **Glass pickups, offsets and substitutes** (GLAS mode ≥ 2).  Also catalog
   names that are six-digit codes from a catalog that isn't installed.
 - **Rotated vignetting** (`VANN`) is reported but not imported.
-- **Multi-configuration (`MNUM`/MCE rows).**  This is the next phase 0 item.
+- **Multi-configuration rows the zoom table can't hold.**  `THIC`/`CRVT`/
+  `CONN`/`GLSS` are imported as `ZOO THI/CUY/K/GLA` (2026-12-11).  Not yet
+  imported, and named in the import report:
+  - field values per configuration (`YFIE`/`XFIE`);
+  - aperture (`APER`);
+  - semi-diameters (`SDIA`);
+  - surface parameters (`PRAM`/`PAR3`);
+  - solve parameters (`TSP2`);
+  - field weights (`FLWT`);
+  - vignetting (`FV*`);
+  - wavelengths (`WAVE`);
+  - temperature/pressure away from 20 °C / 1 atm;
+  - per-configuration variables.
+
+  In the sample, configurations 2+ of about half the zoom lenses miss their
+  EFFL target because of these.  An example is the `TSP2`-driven solve below.
+- **`TOLE` (per surface).**  It looks like a solve type and a parameter
+  (`TOLE 9 91.48`, `TOLE 4.0 0`).  The manual does not document the `.zmx`
+  format, so it is reported, not guessed at.
 - **Line limits.**  ZMX2PRG still reads 132 characters per line and at most
   5000 lines.  It only gets the cleaned copy from `zmx_decode_file`.
 
-Open question: report a one-line summary of untranslated keywords on screen
-instead of only in CONVERT.ERR?  That changes import output, so it needs a
-decision first.
+Also fixed 2026-12-11:
+- newer files' `WAVM` wavelengths were ignored, so the template's wavelengths
+  stayed;
+- `FNUM` (image F/#) was ignored;
+- `WWGT` weights were parsed as integers and then the wrong array was sent.
